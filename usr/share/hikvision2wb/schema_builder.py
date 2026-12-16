@@ -33,7 +33,7 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]] = None) -> dict:
                 "items": {
                     "type": "object",
                     "title": "Регистратор",
-                    "headerTemplate": "{{ i1 }}. {{ self.title }} ({{ self.id }})",
+                    "headerTemplate": "{{ i1 }}. {{ self.title }} {{ self.id }}",
                     "options": {"layout": "grid", "disable_properties": True},
                     "properties": {
                         "enabled": {
@@ -45,16 +45,16 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]] = None) -> dict:
                         },
                         "id": {
                             "type": "string",
-                            "title": "Системный ID (латиницей)",
-                            "default": "nvr_1",
-                            "pattern": "^[a-zA-Z0-9_]+$",
+                            "title": "ID (пусто = nvr_1, nvr_2...)",
+                            "default": "",
+                            "pattern": "^[a-zA-Z0-9_]*$",
                             "propertyOrder": 2,
                             "options": {"grid_columns": 4},
                         },
                         "title": {
                             "type": "string",
-                            "title": "Название регистратора",
-                            "default": "Регистратор 1",
+                            "title": "Название (пусто = Регистратор 1...)",
+                            "default": "",
                             "propertyOrder": 3,
                             "options": {"grid_columns": 5},
                         },
@@ -165,7 +165,7 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]] = None) -> dict:
                             },
                         },
                     },
-                    "required": ["id", "host", "username", "password"],
+                    "required": ["host", "username", "password"],
                 },
             },
             "cameras": {
@@ -177,7 +177,7 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]] = None) -> dict:
                 "items": {
                     "type": "object",
                     "title": "Камера",
-                    "headerTemplate": "{{ i1 }}. {{ self.title }} ({{ self.id }})",
+                    "headerTemplate": "{{ i1 }}. {{ self.title }} {{ self.id }}",
                     "options": {"layout": "grid", "disable_properties": True},
                     "properties": {
                         "enabled": {
@@ -189,16 +189,16 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]] = None) -> dict:
                         },
                         "id": {
                             "type": "string",
-                            "title": "Системный ID (латиницей)",
-                            "default": "cam_1",
-                            "pattern": "^[a-zA-Z0-9_]+$",
+                            "title": "ID (пусто = cam_1, cam_2...)",
+                            "default": "",
+                            "pattern": "^[a-zA-Z0-9_]*$",
                             "propertyOrder": 2,
                             "options": {"grid_columns": 4},
                         },
                         "title": {
                             "type": "string",
-                            "title": "Название в интерфейсе WB",
-                            "default": "Камера 1",
+                            "title": "Название (пусто = Камера 1, Камера 2...)",
+                            "default": "",
                             "propertyOrder": 3,
                             "options": {"grid_columns": 5},
                         },
@@ -291,7 +291,7 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]] = None) -> dict:
                             },
                         },
                     },
-                    "required": ["id", "host", "username", "password"],
+                    "required": ["host", "username", "password"],
                 },
             },
             "debug": {

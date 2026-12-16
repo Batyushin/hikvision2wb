@@ -26,8 +26,8 @@ def save_config(cfg: dict):
 
 def auto_number_duplicates(items: list, default_id_prefix: str, default_title_prefix: str) -> bool:
     """
-    Если пользователь нажал '+ Камера' несколько раз и остались дефолтные cam_1 / Камера 1,
-    автоматически присваивает им уникальные номера cam_2 / Камера 2, cam_3 / Камера 3 и т.д.
+    Автоматически заполняет пустые или дублирующиеся id и title по порядку:
+    cam_1 / Камера 1, cam_2 / Камера 2 и т.д., сохраняя ручные названия пользователя.
     """
     modified = False
     used_ids = set()
@@ -40,8 +40,12 @@ def auto_number_duplicates(items: list, default_id_prefix: str, default_title_pr
             while f"{default_id_prefix}_{new_idx}" in used_ids:
                 new_idx += 1
             item["id"] = f"{default_id_prefix}_{new_idx}"
-            if cur_title in ("", "Камера", "Камера 1", "Регистратор", "Регистратор 1"):
-                item["title"] = f"{default_title_prefix} {new_idx}"
+            modified = True
+        else:
+            new_idx = idx
+
+        if not cur_title:
+            item["title"] = f"{default_title_prefix} {new_idx}"
             modified = True
 
         used_ids.add(item["id"])
