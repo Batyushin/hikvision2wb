@@ -191,6 +191,42 @@ class IsapiClient:
                 ids.append(int(pid))
         return ids
 
+    async def get_anpr_plates(self, channel: int, after_pic_name: str) -> Optional[List[Dict[str, str]]]:
+        path = f"/ISAPI/Traffic/channels/{channel}/vehicleDetect/plates"
+        body = f"<AfterTime><picTime>{after_pic_name}</picTime></AfterTime>"
+        try:
+            resp = await self._client.post(
+                f"{self.base_url}{path}",
+                content=body.encode("utf-8"),
+                headers={"Content-Type": 'application/xml; charset="UTF-8"'},
+                timeout=5.0,
+            )
+            if not 200 <= resp.status_code < 300:
+                log.debug("POST %s -> HTTP %s", path, resp.status_code)
+                return None
+
+            root = strip_ns(resp.content)
+            plates_root = root if root.tag == "Plates" else root.find(".//Plates")
+            if plates_root is None:
+                log.debug("POST %s returned XML without a Plates element", path)
+                return None
+
+            plates = []
+            for plate in plates_root.findall("Plate"):
+                fields: Dict[str, str] = {}
+                for elem in plate.iter():
+                    if elem is plate or len(elem) > 0 or elem.text is None:
+                        continue
+                    value = elem.text.strip()
+                    if value:
+                        fields[elem.tag] = value
+                if fields:
+                    plates.append(fields)
+            return plates
+        except Exception as e:
+            log.debug("POST %s error: %s", path, e)
+            return None
+
     async def trigger_io_output(self, output_id: int, state: bool) -> bool:
         val = "high" if state else "low"
         xml_body = (
@@ -211,3 +247,16 @@ class IsapiClient:
             "</IrcutFilter>"
         )
         return await self.put_xml(f"/ISAPI/Image/channels/{channel}/ircutFilter", xml_body)
+
+    async def goto_ptz_preset(self, channel: int, preset_id: int) -> bool:
+        if channel < 1 or preset_id < 1:
+            return False
+        path = f"/ISAPI/PTZCtrl/channels/{channel}/presets/{preset_id}/goto"
+        try:
+            resp = await self._client.put(f"{self.base_url}{path}")
+            if 200 <= resp.status_code < 300:
+                return True
+            log.warning("PUT %s -> HTTP %s: %s", path, resp.status_code, resp.text[:200])
+        except Exception as e:
+            log.error("PUT %s error: %s", path, e)
+        return False

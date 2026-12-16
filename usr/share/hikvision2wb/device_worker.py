@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import re
+from collections import OrderedDict
 from typing import Dict, List, Set, Tuple
 import httpx
 
@@ -8,6 +9,7 @@ from isapi_client import IsapiClient, strip_ns
 from mqtt_client import WbMqttClient
 
 log = logging.getLogger("hikvision2wb.worker")
+ANPR_INITIAL_PIC_NAME = "202001301301320000"
 
 
 def sanitize_id(name: str) -> str:
@@ -41,6 +43,9 @@ class HikvisionDeviceWorker:
         self.channel_devices: Dict[int, str] = {}
         self.channel_online_state: Dict[int, bool] = {}
         self._stream_online = False
+        self.anpr_poll_channels: Set[int] = set()
+        self.anpr_cursors: Dict[int, str] = {}
+        self.anpr_seen: Dict[int, OrderedDict] = {}
         self.channel_analytics_enabled: Dict[int, bool] = {}
         self.channel_anpr_enabled: Dict[int, bool] = {}
         self.channel_hold_times: Dict[int, int] = {}
@@ -72,6 +77,7 @@ class HikvisionDeviceWorker:
                         "hold_time": 5,
                         "ctrl_analytics": True,
                         "ctrl_anpr": False,
+                        "ctrl_ptz": False,
                         "ctrl_osd_1": True,
                         "ctrl_osd_2": False,
                     }
@@ -99,6 +105,7 @@ class HikvisionDeviceWorker:
                 ctrls_cfg = {
                     "analytics": item.get("ctrl_analytics", True),
                     "anpr": item.get("ctrl_anpr", False),
+                    "ptz": item.get("ctrl_ptz", False),
                     "osd_1": item.get("ctrl_osd_1", True),
                     "osd_2": item.get("ctrl_osd_2", False),
                     "io": False,
@@ -127,6 +134,7 @@ class HikvisionDeviceWorker:
             ctrls_cfg = {
                 "analytics": raw_ctrls.get("analytics", True),
                 "anpr": raw_ctrls.get("anpr", False),
+                "ptz": raw_ctrls.get("ptz", False),
                 "osd_1": raw_ctrls.get("osd_1", True),
                 "osd_2": raw_ctrls.get("osd_2", False),
                 "io": raw_ctrls.get("io", False),
@@ -148,19 +156,18 @@ class HikvisionDeviceWorker:
         if not self.channel_devices:
             log.info("[%s] Нет активных каналов для прослушивания потока", self.cfg["id"])
             return
-        if self.mode != "nvr":
-            await self._stream_loop()
-            return
-
-        status_task = asyncio.create_task(self._nvr_channel_status_loop())
+        background_tasks = []
+        if self.mode == "nvr":
+            background_tasks.append(asyncio.create_task(self._nvr_channel_status_loop()))
+        if self.anpr_poll_channels:
+            background_tasks.append(asyncio.create_task(self._anpr_poll_loop()))
         try:
             await self._stream_loop()
         finally:
-            status_task.cancel()
-            try:
-                await status_task
-            except asyncio.CancelledError:
-                pass
+            for task in background_tasks:
+                task.cancel()
+            if background_tasks:
+                await asyncio.gather(*background_tasks, return_exceptions=True)
 
     async def stop(self):
         for task in self.reset_tasks.values():
@@ -196,10 +203,37 @@ class HikvisionDeviceWorker:
                 wb_dev_id, "plate_direction", "Направление авто", "text", readonly=True, order=order, initial_value=""
             )
             order += 1
+            anpr_text_controls = (
+                ("plate_capture_time", "Время распознавания"),
+                ("plate_country", "Страна номера"),
+                ("plate_lane", "Полоса"),
+                ("plate_pic_name", "Имя снимка ANPR"),
+                ("plate_match_result", "Результат сопоставления"),
+            )
+            for ctrl_id, title in anpr_text_controls:
+                self.mqtt.create_control(
+                    wb_dev_id,
+                    ctrl_id,
+                    title,
+                    ctrl_type="text",
+                    readonly=True,
+                    order=order,
+                    initial_value="",
+                )
+                order += 1
+            await self._initialize_anpr_poll(channel)
         else:
             self.mqtt.remove_control(wb_dev_id, "plate_detected")
             self.mqtt.remove_control(wb_dev_id, "plate_number")
             self.mqtt.remove_control(wb_dev_id, "plate_direction")
+            for ctrl_id in (
+                "plate_capture_time",
+                "plate_country",
+                "plate_lane",
+                "plate_pic_name",
+                "plate_match_result",
+            ):
+                self.mqtt.remove_control(wb_dev_id, ctrl_id)
 
         need_osd_1 = ctrls_cfg.get("osd_1", True)
         need_osd_2 = ctrls_cfg.get("osd_2", False)
@@ -268,6 +302,33 @@ class HikvisionDeviceWorker:
         else:
             self.mqtt.remove_control(wb_dev_id, "ir_mode")
 
+        if ctrls_cfg.get("ptz", False):
+            self.mqtt.create_control(
+                wb_dev_id,
+                "ptz_preset",
+                "Вызвать PTZ-пресет (запишите номер)",
+                ctrl_type="text",
+                readonly=False,
+                order=order,
+                initial_value="0",
+                on_command=lambda val, d=wb_dev_id, c=channel: asyncio.create_task(
+                    self._handle_ptz_preset_write(d, c, val)
+                ),
+            )
+            order += 1
+            self.mqtt.create_control(
+                wb_dev_id,
+                "ptz_status",
+                "Статус PTZ-команды",
+                ctrl_type="text",
+                readonly=True,
+                order=order,
+                initial_value="Готов",
+            )
+        else:
+            self.mqtt.remove_control(wb_dev_id, "ptz_preset")
+            self.mqtt.remove_control(wb_dev_id, "ptz_status")
+
     def _ensure_sensor(self, wb_dev_id: str, ctrl_id: str, title: str, order: int = 50):
         key = (wb_dev_id, ctrl_id)
         if key not in self.created_controls:
@@ -308,6 +369,130 @@ class HikvisionDeviceWorker:
         mode = str(val).strip().lower()
         if await self.isapi.set_ircut_mode(channel, mode):
             self.mqtt.set_value(wb_dev_id, "ir_mode", mode)
+
+    async def _handle_ptz_preset_write(self, wb_dev_id: str, channel: int, val: str):
+        try:
+            preset_id = int(str(val).strip())
+            if preset_id < 1:
+                raise ValueError
+        except (TypeError, ValueError):
+            self.mqtt.set_value(wb_dev_id, "ptz_status", "Укажите положительный номер пресета")
+            self.mqtt.set_value(wb_dev_id, "ptz_preset", "0")
+            return
+
+        self.mqtt.set_value(wb_dev_id, "ptz_status", f"Отправка пресета {preset_id}…")
+        ok = await self.isapi.goto_ptz_preset(channel, preset_id)
+        self.mqtt.set_value(wb_dev_id, "ptz_preset", "0")
+        if ok:
+            self.mqtt.set_value(wb_dev_id, "ptz_status", f"Команда принята: пресет {preset_id}")
+            log.info("[%s] PTZ: команда перехода к пресету %s принята", wb_dev_id, preset_id)
+        else:
+            self.mqtt.set_value(wb_dev_id, "ptz_status", f"Камера отклонила пресет {preset_id}")
+            log.warning("[%s] PTZ: камера отклонила команду пресета %s", wb_dev_id, preset_id)
+
+    async def _initialize_anpr_poll(self, channel: int):
+        records = await self.isapi.get_anpr_plates(channel, ANPR_INITIAL_PIC_NAME)
+        if records is None:
+            log.debug("[%s] ANPR list API недоступен на канале %s; используем alertStream", self.cfg["id"], channel)
+            return
+
+        pic_names = [self._record_text(record, "picName") for record in records]
+        pic_names = [pic_name for pic_name in pic_names if pic_name]
+        cursor = max(pic_names, key=self._pic_name_key) if pic_names else ANPR_INITIAL_PIC_NAME
+        self.anpr_poll_channels.add(channel)
+        self.anpr_cursors[channel] = cursor
+        log.info("[%s] ANPR list API включён для канала %s", self.cfg["id"], channel)
+
+    async def _anpr_poll_loop(self):
+        while True:
+            for channel in sorted(self.anpr_poll_channels):
+                wb_dev_id = self.channel_devices.get(channel)
+                if not wb_dev_id:
+                    continue
+
+                cursor = self.anpr_cursors.get(channel, ANPR_INITIAL_PIC_NAME)
+                records = await self.isapi.get_anpr_plates(channel, cursor)
+                if records is None:
+                    continue
+
+                records.sort(key=lambda record: self._pic_name_key(self._record_text(record, "picName")))
+                newest_pic_name = cursor
+                for record in records:
+                    pic_name = self._record_text(record, "picName")
+                    if not pic_name or self._pic_name_key(pic_name) <= self._pic_name_key(cursor):
+                        continue
+                    self._publish_anpr_record(
+                        wb_dev_id,
+                        channel,
+                        record,
+                        self.channel_hold_times.get(channel, self.default_hold_time),
+                    )
+                    if self._pic_name_key(pic_name) > self._pic_name_key(newest_pic_name):
+                        newest_pic_name = pic_name
+
+                self.anpr_cursors[channel] = newest_pic_name
+
+            await asyncio.sleep(3)
+
+    @staticmethod
+    def _record_text(record: dict, *names: str) -> str:
+        wanted = {name.lower() for name in names}
+        for key, value in record.items():
+            if key.lower() in wanted and value is not None:
+                text = str(value).strip()
+                if text:
+                    return text
+        return ""
+
+    @staticmethod
+    def _pic_name_key(pic_name: str):
+        value = str(pic_name).strip()
+        if value.isdigit():
+            return (1, int(value))
+        return (0, value)
+
+    def _mark_anpr_seen(self, channel: int, plate: str, pic_name: str, capture_time: str) -> bool:
+        # alertStream and the traffic-list API may describe the same capture
+        # with different fields. Keep both identifiers as aliases so one
+        # source does not pulse the sensor again after the other source.
+        signatures = []
+        if pic_name:
+            signatures.append(f"pic:{pic_name}")
+        if plate and capture_time:
+            signatures.append(f"time:{plate}|{capture_time}")
+        if not signatures:
+            return False
+
+        seen = self.anpr_seen.setdefault(channel, OrderedDict())
+        duplicate = any(signature in seen for signature in signatures)
+        for signature in signatures:
+            seen[signature] = None
+            seen.move_to_end(signature)
+        while len(seen) > 512:
+            seen.popitem(last=False)
+        return duplicate
+
+    def _publish_anpr_record(self, wb_dev_id: str, channel: int, record: dict, hold_sec: int):
+        plate = self._record_text(record, "plateNumber", "licensePlate", "originalLicensePlate")
+        if not plate or plate.lower() in ("unknown", "none", "noplate"):
+            return
+
+        raw_direction = self._record_text(record, "direction").lower()
+        direction_map = {"forward": "Въезд", "reverse": "Выезд", "approach": "Приближение", "away": "Удаление"}
+        direction = direction_map.get(raw_direction, raw_direction)
+        capture_time = self._record_text(record, "captureTime", "dateTime")
+        pic_name = self._record_text(record, "picName", "pictureName")
+
+        self.mqtt.set_value(wb_dev_id, "plate_number", plate)
+        self.mqtt.set_value(wb_dev_id, "plate_direction", direction)
+        self.mqtt.set_value(wb_dev_id, "plate_capture_time", capture_time)
+        self.mqtt.set_value(wb_dev_id, "plate_country", self._record_text(record, "country", "plateCountry"))
+        self.mqtt.set_value(wb_dev_id, "plate_lane", self._record_text(record, "laneNo", "laneNumber", "line"))
+        self.mqtt.set_value(wb_dev_id, "plate_pic_name", pic_name)
+        self.mqtt.set_value(wb_dev_id, "plate_match_result", self._record_text(record, "matchingResult"))
+
+        if not self._mark_anpr_seen(channel, plate, pic_name, capture_time):
+            self._trigger_sensor(wb_dev_id, "plate_detected", "Фиксация автономера", hold_sec)
 
     def _set_all_online(self, is_online: bool):
         self._stream_online = is_online
@@ -402,21 +587,19 @@ class HikvisionDeviceWorker:
 
         # Обработка распознавания автономеров (ANPR / vehicleDetection)
         if ev_type in ("ANPR", "vehicleDetection") and self.channel_anpr_enabled.get(ch_id, False):
-            plate = (
-                root.findtext(".//licensePlate")
-                or root.findtext(".//originalLicensePlate")
-                or ""
-            ).strip()
-            raw_dir = (root.findtext(".//direction") or "").strip().lower()
-            dir_map = {"forward": "Въезд", "reverse": "Выезд", "approach": "Приближение", "away": "Удаление"}
-            dir_text = dir_map.get(raw_dir, raw_dir)
-
+            plate = self._event_text(root, ".//licensePlate", ".//originalLicensePlate", ".//plateNumber")
             if plate and plate.lower() not in ("unknown", "none", "noplate"):
-                log.info("[%s] Распознан автономер: %s (направление: %s)", wb_dev_id, plate, dir_text or "н/д")
-                self.mqtt.set_value(wb_dev_id, "plate_number", plate)
-                if dir_text:
-                    self.mqtt.set_value(wb_dev_id, "plate_direction", dir_text)
-                self._trigger_sensor(wb_dev_id, "plate_detected", "Фиксация автономера", hold_sec)
+                record = {
+                    "plateNumber": plate,
+                    "direction": self._event_text(root, ".//direction"),
+                    "captureTime": self._event_text(root, ".//captureTime", ".//dateTime"),
+                    "country": self._event_text(root, ".//country", ".//plateCountry"),
+                    "laneNo": self._event_text(root, ".//laneNo", ".//laneNumber", ".//line"),
+                    "picName": self._event_text(root, ".//picName", ".//pictureName"),
+                    "matchingResult": self._event_text(root, ".//matchingResult"),
+                }
+                self._publish_anpr_record(wb_dev_id, ch_id, record, hold_sec)
+                log.info("[%s] Распознан автономер: %s", wb_dev_id, plate)
             return
 
         if not self.channel_analytics_enabled.get(ch_id, False):
@@ -466,3 +649,11 @@ class HikvisionDeviceWorker:
         elif ev_type == "IO":
             io_port = root.findtext("inputIOPortID") or "1"
             self._trigger_sensor(wb_dev_id, f"alarm_in_{io_port}", f"Тревожный вход {io_port}", hold_sec)
+
+    @staticmethod
+    def _event_text(root, *paths: str) -> str:
+        for path in paths:
+            value = root.findtext(path)
+            if value and value.strip():
+                return value.strip()
+        return ""

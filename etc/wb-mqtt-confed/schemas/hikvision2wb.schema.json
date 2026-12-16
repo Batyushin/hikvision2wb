@@ -172,11 +172,20 @@
                     "grid_columns": 4
                   }
                 },
+                "ctrl_ptz": {
+                  "type": "boolean",
+                  "title": "Управление PTZ-пресетами",
+                  "default": false,
+                  "propertyOrder": 7,
+                  "options": {
+                    "grid_columns": 4
+                  }
+                },
                 "ctrl_osd_1": {
                   "type": "boolean",
                   "title": "OSD строка 1",
                   "default": true,
-                  "propertyOrder": 7,
+                  "propertyOrder": 8,
                   "options": {
                     "grid_columns": 6
                   }
@@ -185,7 +194,7 @@
                   "type": "boolean",
                   "title": "OSD строка 2",
                   "default": false,
-                  "propertyOrder": 8,
+                  "propertyOrder": 9,
                   "options": {
                     "grid_columns": 6
                   }
@@ -333,11 +342,20 @@
                   "grid_columns": 4
                 }
               },
+              "ptz": {
+                "type": "boolean",
+                "title": "Управление PTZ-пресетами",
+                "default": false,
+                "propertyOrder": 3,
+                "options": {
+                  "grid_columns": 4
+                }
+              },
               "osd_1": {
                 "type": "boolean",
                 "title": "OSD строка 1",
                 "default": true,
-                "propertyOrder": 3,
+                "propertyOrder": 4,
                 "options": {
                   "grid_columns": 4
                 }
@@ -346,7 +364,7 @@
                 "type": "boolean",
                 "title": "OSD строка 2",
                 "default": false,
-                "propertyOrder": 4,
+                "propertyOrder": 5,
                 "options": {
                   "grid_columns": 4
                 }
@@ -355,7 +373,7 @@
                 "type": "boolean",
                 "title": "Тревожные выходы (реле)",
                 "default": false,
-                "propertyOrder": 5,
+                "propertyOrder": 6,
                 "options": {
                   "grid_columns": 4
                 }
@@ -364,7 +382,7 @@
                 "type": "boolean",
                 "title": "Режим День / Ночь / Авто",
                 "default": false,
-                "propertyOrder": 6,
+                "propertyOrder": 7,
                 "options": {
                   "grid_columns": 4
                 }

@@ -86,6 +86,9 @@ async def main():
             if "ctrl_anpr" not in ch:
                 ch["ctrl_anpr"] = False
                 cfg_modified = True
+            if "ctrl_ptz" not in ch:
+                ch["ctrl_ptz"] = False
+                cfg_modified = True
 
         if not nvr_cfg.get("enabled", True):
             continue
@@ -107,6 +110,9 @@ async def main():
         ctrls = cam_cfg.setdefault("controls", {})
         if "anpr" not in ctrls:
             ctrls["anpr"] = False
+            cfg_modified = True
+        if "ptz" not in ctrls:
+            ctrls["ptz"] = False
             cfg_modified = True
         if not cam_cfg.get("enabled", True):
             continue
