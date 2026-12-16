@@ -41,6 +41,7 @@ class HikvisionDeviceWorker:
         self.channel_devices: Dict[int, str] = {}
         self.channel_online_state: Dict[int, bool] = {}
         self.channel_analytics_enabled: Dict[int, bool] = {}
+        self.channel_anpr_enabled: Dict[int, bool] = {}
         self.channel_hold_times: Dict[int, int] = {}
 
         self.created_controls: Set[Tuple[str, str]] = set()
@@ -69,6 +70,7 @@ class HikvisionDeviceWorker:
                         "name": ch_name,
                         "hold_time": 5,
                         "ctrl_analytics": True,
+                        "ctrl_anpr": False,
                         "ctrl_osd_1": True,
                         "ctrl_osd_2": False,
                     }
@@ -95,12 +97,14 @@ class HikvisionDeviceWorker:
 
                 ctrls_cfg = {
                     "analytics": item.get("ctrl_analytics", True),
+                    "anpr": item.get("ctrl_anpr", False),
                     "osd_1": item.get("ctrl_osd_1", True),
                     "osd_2": item.get("ctrl_osd_2", False),
                     "io": False,
                     "ircut": False,
                 }
                 self.channel_analytics_enabled[ch_id] = ctrls_cfg["analytics"]
+                self.channel_anpr_enabled[ch_id] = ctrls_cfg["anpr"]
 
                 await self._init_wb_unit(
                     wb_dev_id,
@@ -121,12 +125,14 @@ class HikvisionDeviceWorker:
             raw_ctrls = self.cfg.get("controls", {})
             ctrls_cfg = {
                 "analytics": raw_ctrls.get("analytics", True),
+                "anpr": raw_ctrls.get("anpr", False),
                 "osd_1": raw_ctrls.get("osd_1", True),
                 "osd_2": raw_ctrls.get("osd_2", False),
                 "io": raw_ctrls.get("io", False),
                 "ircut": raw_ctrls.get("ircut", False),
             }
             self.channel_analytics_enabled[ch_id] = ctrls_cfg["analytics"]
+            self.channel_anpr_enabled[ch_id] = ctrls_cfg["anpr"]
 
             await self._init_wb_unit(
                 base_id,
@@ -162,6 +168,22 @@ class HikvisionDeviceWorker:
             order += 1
         else:
             self.mqtt.remove_control(wb_dev_id, "motion")
+
+        if ctrls_cfg.get("anpr", False):
+            self._ensure_sensor(wb_dev_id, "plate_detected", "Фиксация автономера", order)
+            order += 1
+            self.mqtt.create_control(
+                wb_dev_id, "plate_number", "Номер автомобиля", "text", readonly=True, order=order, initial_value=""
+            )
+            order += 1
+            self.mqtt.create_control(
+                wb_dev_id, "plate_direction", "Направление авто", "text", readonly=True, order=order, initial_value=""
+            )
+            order += 1
+        else:
+            self.mqtt.remove_control(wb_dev_id, "plate_detected")
+            self.mqtt.remove_control(wb_dev_id, "plate_number")
+            self.mqtt.remove_control(wb_dev_id, "plate_direction")
 
         need_osd_1 = ctrls_cfg.get("osd_1", True)
         need_osd_2 = ctrls_cfg.get("osd_2", False)
@@ -333,14 +355,34 @@ class HikvisionDeviceWorker:
         except ValueError:
             ch_id = 1
 
-        if not self.channel_analytics_enabled.get(ch_id, False):
-            return
-
         wb_dev_id = self.channel_devices.get(ch_id)
         if not wb_dev_id:
             return
 
         hold_sec = self.channel_hold_times.get(ch_id, self.default_hold_time)
+
+        # Обработка распознавания автономеров (ANPR / vehicleDetection)
+        if ev_type in ("ANPR", "vehicleDetection") and self.channel_anpr_enabled.get(ch_id, False):
+            plate = (
+                root.findtext(".//licensePlate")
+                or root.findtext(".//originalLicensePlate")
+                or ""
+            ).strip()
+            raw_dir = (root.findtext(".//direction") or "").strip().lower()
+            dir_map = {"forward": "Въезд", "reverse": "Выезд", "approach": "Приближение", "away": "Удаление"}
+            dir_text = dir_map.get(raw_dir, raw_dir)
+
+            if plate and plate.lower() not in ("unknown", "none", "noplate"):
+                log.info("[%s] Распознан автономер: %s (направление: %s)", wb_dev_id, plate, dir_text or "н/д")
+                self.mqtt.set_value(wb_dev_id, "plate_number", plate)
+                if dir_text:
+                    self.mqtt.set_value(wb_dev_id, "plate_direction", dir_text)
+                self._trigger_sensor(wb_dev_id, "plate_detected", "Фиксация автономера", hold_sec)
+            return
+
+        if not self.channel_analytics_enabled.get(ch_id, False):
+            return
+
         reg_id = root.findtext(".//regionID") or "1"
         targets = {t.text.lower() for t in root.findall(".//targetType") if t.text}
 
