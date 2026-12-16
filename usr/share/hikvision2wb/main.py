@@ -4,16 +4,18 @@ import json
 import logging
 import os
 import signal
+import subprocess
 
 from mqtt_client import WbMqttClient
-from device_worker import HikvisionDeviceWorker
+from device_worker import HikvisionDeviceWorker, sanitize_id
+from schema_builder import write_schema_file
 
 CONFIG_PATH = os.environ.get("HIKVISION2WB_CONF", "/etc/hikvision2wb.conf")
 
 
 def load_config() -> dict:
     if not os.path.exists(CONFIG_PATH):
-        return {"debug": False, "devices": []}
+        return {"debug": False, "nvrs": [], "nvr_channels": {}, "cameras": []}
     with open(CONFIG_PATH, "r", encoding="utf-8") as f:
         return json.load(f)
 
@@ -33,15 +35,44 @@ async def main():
     mqtt_client.connect(loop)
 
     workers = []
-    for dev_cfg in cfg.get("devices", []):
-        if not dev_cfg.get("enabled", True):
+    discovered_nvrs = {}
+    nvr_channels_all = cfg.get("nvr_channels", {})
+
+    # 1. Инициализируем регистраторы NVR
+    for nvr_cfg in cfg.get("nvrs", []):
+        if not nvr_cfg.get("enabled", True):
             continue
-        workers.append(HikvisionDeviceWorker(dev_cfg, mqtt_client))
+        nvr_cfg = dict(nvr_cfg)
+        nvr_cfg["mode"] = "nvr"
+        nvr_id = sanitize_id(nvr_cfg["id"])
+        worker = HikvisionDeviceWorker(nvr_cfg, mqtt_client, nvr_channels_cfg=nvr_channels_all.get(nvr_id, {}))
+        channels = await worker.discover_and_setup()
+        if channels:
+            discovered_nvrs[nvr_id] = channels
+        workers.append(worker)
+
+    # 2. Инициализируем одиночные камеры
+    for cam_cfg in cfg.get("cameras", []):
+        if not cam_cfg.get("enabled", True):
+            continue
+        cam_cfg = dict(cam_cfg)
+        cam_cfg["mode"] = "camera"
+        worker = HikvisionDeviceWorker(cam_cfg, mqtt_client)
+        await worker.discover_and_setup()
+        workers.append(worker)
+
+    # 3. Обновляем JSON-схему веб-интерфейса WB, если список каналов NVR изменился
+    if write_schema_file(discovered_nvrs):
+        try:
+            subprocess.run(["systemctl", "restart", "wb-mqtt-confed"], check=False)
+            log.info("Сервис wb-mqtt-confed перезапущен для применения новой схемы каналов")
+        except Exception as e:
+            log.debug("Не удалось перезапустить wb-mqtt-confed: %s", e)
 
     if not workers:
-        log.warning("Нет активных устройств в %s. Ожидание...", CONFIG_PATH)
+        log.warning("Нет активных регистраторов или камер в %s", CONFIG_PATH)
 
-    tasks = [asyncio.create_task(w.start()) for w in workers]
+    tasks = [asyncio.create_task(w.run_stream()) for w in workers]
 
     stop_event = asyncio.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):

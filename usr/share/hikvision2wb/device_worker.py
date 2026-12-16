@@ -1,7 +1,7 @@
 import asyncio
 import logging
 import re
-from typing import Dict, Set, Tuple
+from typing import Dict, List, Set, Tuple
 import httpx
 
 from isapi_client import IsapiClient, strip_ns
@@ -17,9 +17,10 @@ def sanitize_id(name: str) -> str:
 
 
 class HikvisionDeviceWorker:
-    def __init__(self, cfg: dict, mqtt_client: WbMqttClient):
+    def __init__(self, cfg: dict, mqtt_client: WbMqttClient, nvr_channels_cfg: dict = None):
         self.cfg = cfg
         self.mqtt = mqtt_client
+        self.nvr_channels_cfg = nvr_channels_cfg or {}
         self.isapi = IsapiClient(
             host=cfg["host"],
             port=cfg.get("port", 80),
@@ -29,23 +30,17 @@ class HikvisionDeviceWorker:
         )
         self.mode = cfg.get("mode", "camera")
         self.hold_time = int(cfg.get("hold_time", 5))
-        self.features = cfg.get("features", {})
 
         self.channel_devices: Dict[int, str] = {}
         self.channel_online_state: Dict[int, bool] = {}
+        self.channel_analytics_enabled: Dict[int, bool] = {}
+        self.discovered_channels: List[dict] = []
+
         self.created_controls: Set[Tuple[str, str]] = set()
         self.reset_tasks: Dict[Tuple[str, str], asyncio.Task] = {}
 
-    async def start(self):
-        await self._setup_devices()
-        await self._stream_loop()
-
-    async def stop(self):
-        for task in self.reset_tasks.values():
-            task.cancel()
-        await self.isapi.close()
-
-    async def _setup_devices(self):
+    async def discover_and_setup(self) -> List[dict]:
+        """Опрашивает устройство, создаёт включённые карточки в WB и возвращает список каналов (для NVR)."""
         base_id = f"hik_{sanitize_id(self.cfg['id'])}"
         base_title = self.cfg.get("title") or self.cfg["id"]
 
@@ -55,24 +50,84 @@ class HikvisionDeviceWorker:
                 log.warning("[%s] Не удалось получить каналы NVR, пробуем канал 1", base_id)
                 channels = [{"id": 1, "name": "Channel_1", "model": "", "online": True}]
 
+            self.discovered_channels = channels
+
             for ch in channels:
                 ch_id = int(ch["id"])
                 ch_slug = sanitize_id(str(ch["name"]))
                 wb_dev_id = f"{base_id}_ch{ch_id}_{ch_slug}"
-                wb_title = f"{base_title}: {ch['name']} (CH{ch_id})"
+
+                # Индивидуальные настройки канала из вкладки «2. Настройка каналов NVR»
+                ch_user_cfg = self.nvr_channels_cfg.get(f"ch_{ch_id}", {})
+                # По умолчанию включены только те каналы, где физически подключена камера
+                is_enabled = ch_user_cfg.get("enabled", bool(ch.get("online", True)))
+
+                if not is_enabled:
+                    log.info("[%s] Канал %s (%s) отключён пользователем — скрываем из WB", base_id, ch_id, ch["name"])
+                    self.mqtt.remove_device(wb_dev_id, ["online", "motion", "osd_text_1", "osd_text_2"])
+                    continue
+
+                custom_name = (ch_user_cfg.get("custom_title") or "").strip()
+                wb_title = custom_name if custom_name else f"{base_title}: {ch['name']} (CH{ch_id})"
+
                 self.channel_devices[ch_id] = wb_dev_id
                 self.channel_online_state[ch_id] = bool(ch.get("online", True))
+
+                ctrls_cfg = {
+                    "analytics": ch_user_cfg.get("ctrl_analytics", True),
+                    "osd_1": ch_user_cfg.get("ctrl_osd_1", True),
+                    "osd_2": ch_user_cfg.get("ctrl_osd_2", False),
+                    "io": False,
+                    "ircut": False,
+                }
+                self.channel_analytics_enabled[ch_id] = ctrls_cfg["analytics"]
+
                 await self._init_wb_unit(
-                    wb_dev_id, wb_title, channel=ch_id, is_nvr_channel=True, initial_online=self.channel_online_state[ch_id]
+                    wb_dev_id,
+                    wb_title,
+                    channel=ch_id,
+                    ctrls_cfg=ctrls_cfg,
+                    initial_online=self.channel_online_state[ch_id],
                 )
+            return channels
+
         else:
             ch_id = int(self.cfg.get("channel", 1))
             self.channel_devices[ch_id] = base_id
             self.channel_online_state[ch_id] = True
-            await self._init_wb_unit(base_id, base_title, channel=ch_id, is_nvr_channel=False, initial_online=True)
+
+            raw_ctrls = self.cfg.get("controls", {})
+            ctrls_cfg = {
+                "analytics": raw_ctrls.get("analytics", True),
+                "osd_1": raw_ctrls.get("osd_1", True),
+                "osd_2": raw_ctrls.get("osd_2", False),
+                "io": raw_ctrls.get("io", False),
+                "ircut": raw_ctrls.get("ircut", False),
+            }
+            self.channel_analytics_enabled[ch_id] = ctrls_cfg["analytics"]
+
+            await self._init_wb_unit(
+                base_id,
+                base_title,
+                channel=ch_id,
+                ctrls_cfg=ctrls_cfg,
+                initial_online=True,
+            )
+            return []
+
+    async def run_stream(self):
+        if not self.channel_devices:
+            log.info("[%s] Нет активных каналов для прослушивания потока", self.cfg["id"])
+            return
+        await self._stream_loop()
+
+    async def stop(self):
+        for task in self.reset_tasks.values():
+            task.cancel()
+        await self.isapi.close()
 
     async def _init_wb_unit(
-        self, wb_dev_id: str, wb_title: str, channel: int, is_nvr_channel: bool, initial_online: bool = False
+        self, wb_dev_id: str, wb_title: str, channel: int, ctrls_cfg: dict, initial_online: bool = False
     ):
         self.mqtt.create_device(wb_dev_id, wb_title)
         self.mqtt.create_control(
@@ -80,15 +135,24 @@ class HikvisionDeviceWorker:
         )
 
         order = 10
-        if self.features.get("analytics", True):
+        if ctrls_cfg.get("analytics", True):
             self._ensure_sensor(wb_dev_id, "motion", "Движение (VMD)", order)
             order += 1
+        else:
+            self.mqtt.remove_control(wb_dev_id, "motion")
 
-        if self.features.get("osd", True):
+        # Строки OSD (1 и 2)
+        need_osd_1 = ctrls_cfg.get("osd_1", True)
+        need_osd_2 = ctrls_cfg.get("osd_2", False)
+
+        existing_map = {}
+        if need_osd_1 or need_osd_2:
             existing_osd = await self.isapi.get_osd_lines(channel)
             existing_map = {item["id"]: item["text"] for item in existing_osd}
-            for line_num in (1, 2):
-                ctrl_id = f"osd_text_{line_num}"
+
+        for line_num, enabled_flag in ((1, need_osd_1), (2, need_osd_2)):
+            ctrl_id = f"osd_text_{line_num}"
+            if enabled_flag:
                 init_val = existing_map.get(line_num, "")
                 self.mqtt.create_control(
                     wb_dev_id,
@@ -103,8 +167,10 @@ class HikvisionDeviceWorker:
                     ),
                 )
                 order += 1
+            else:
+                self.mqtt.remove_control(wb_dev_id, ctrl_id)
 
-        if not is_nvr_channel and self.features.get("io", False):
+        if ctrls_cfg.get("io", False):
             outputs = await self.isapi.get_io_outputs()
             for out_id in outputs:
                 ctrl_id = f"relay_{out_id}"
@@ -121,8 +187,10 @@ class HikvisionDeviceWorker:
                     ),
                 )
                 order += 1
+        else:
+            self.mqtt.remove_control(wb_dev_id, "relay_1")
 
-        if not is_nvr_channel and self.features.get("ircut", False):
+        if ctrls_cfg.get("ircut", False):
             self.mqtt.create_control(
                 wb_dev_id,
                 "ir_mode",
@@ -135,6 +203,8 @@ class HikvisionDeviceWorker:
                     self._handle_ircut_write(d, c, val)
                 ),
             )
+        else:
+            self.mqtt.remove_control(wb_dev_id, "ir_mode")
 
     def _ensure_sensor(self, wb_dev_id: str, ctrl_id: str, title: str, order: int = 50):
         key = (wb_dev_id, ctrl_id)
@@ -223,8 +293,6 @@ class HikvisionDeviceWorker:
                 await asyncio.sleep(5)
 
     def _process_event_xml(self, xml_raw: bytes):
-        if not self.features.get("analytics", True):
-            return
         try:
             root = strip_ns(xml_raw)
         except Exception:
@@ -243,6 +311,9 @@ class HikvisionDeviceWorker:
             ch_id = int(ch_raw)
         except ValueError:
             ch_id = 1
+
+        if not self.channel_analytics_enabled.get(ch_id, False):
+            return
 
         wb_dev_id = self.channel_devices.get(ch_id)
         if not wb_dev_id:

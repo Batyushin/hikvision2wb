@@ -1,140 +1,231 @@
 {
   "type": "object",
-  "title": "Интеграция Hikvision / HiWatch (hikvision2wb)",
+  "title": "Hikvision / HiWatch (hikvision2wb)",
+  "description": "Интеграция IP-камер и видеорегистраторов Hikvision / HiWatch в виртуальные устройства Wiren Board. Автор: Дмитрий Батюшин (@red_ik) — github.com/Batyushin/hikvision2wb",
   "configFile": {
     "path": "/etc/hikvision2wb.conf",
     "service": "hikvision2wb"
   },
   "format": "categories",
-  "basicCategoryTitle": "Основные настройки",
+  "basicCategoryTitle": "1. Регистраторы (NVR)",
   "properties": {
-    "debug": {
-      "type": "boolean",
-      "title": "Подробное логирование (Debug)",
-      "default": false,
-      "propertyOrder": 1
-    },
-    "devices": {
+    "nvrs": {
       "type": "array",
-      "title": "Камеры и регистраторы (NVR)",
+      "title": "Видеорегистраторы NVR",
+      "description": "Добавьте регистратор, укажите IP, логин и пароль и нажмите «Записать» — сервис автоматически прочитает все каналы и покажет их на соседней вкладке.",
       "format": "tabs",
-      "propertyOrder": 2,
+      "propertyOrder": 1,
       "items": {
         "type": "object",
-        "title": "Устройство",
+        "title": "Регистратор",
         "headerTemplate": "{{ i1 }}. {{ self.title }} ({{ self.id }})",
         "properties": {
           "enabled": {
             "type": "boolean",
-            "title": "Включено",
+            "title": "Включён",
             "default": true,
             "propertyOrder": 1
           },
           "id": {
             "type": "string",
-            "title": "Системный ID (латиницей, создаст /devices/hik_<id>)",
-            "default": "nvr_main",
+            "title": "Системный ID (латиницей, например nvr)",
+            "default": "nvr",
             "pattern": "^[a-zA-Z0-9_]+$",
             "propertyOrder": 2
           },
           "title": {
             "type": "string",
-            "title": "Название в интерфейсе Wiren Board",
-            "default": "Регистратор NVR",
+            "title": "Название регистратора",
+            "default": "Регистратор",
             "propertyOrder": 3
-          },
-          "mode": {
-            "type": "string",
-            "title": "Тип устройства",
-            "enum": ["camera", "nvr"],
-            "options": {
-              "enum_titles": [
-                "Одиночная IP-камера",
-                "Видеорегистратор NVR (создаст устройство на каждый канал)"
-              ]
-            },
-            "default": "camera",
-            "propertyOrder": 4
           },
           "host": {
             "type": "string",
-            "title": "IP-адрес или хост",
+            "title": "IP-адрес регистратора",
             "default": "192.168.88.50",
-            "propertyOrder": 5
+            "propertyOrder": 4
           },
           "port": {
             "type": "integer",
-            "title": "HTTP/HTTPS порт",
+            "title": "HTTP порт",
             "default": 80,
-            "propertyOrder": 6
+            "propertyOrder": 5
           },
           "use_https": {
             "type": "boolean",
             "title": "Использовать HTTPS",
             "default": false,
-            "propertyOrder": 7
+            "propertyOrder": 6
           },
           "username": {
             "type": "string",
             "title": "Логин",
             "default": "admin",
-            "propertyOrder": 8
+            "propertyOrder": 7
           },
           "password": {
             "type": "string",
             "title": "Пароль",
             "format": "password",
             "default": "",
-            "propertyOrder": 9
-          },
-          "channel": {
-            "type": "integer",
-            "title": "Номер канала (для одиночной камеры обычно 1)",
-            "default": 1,
-            "propertyOrder": 10
+            "propertyOrder": 8
           },
           "hold_time": {
             "type": "integer",
-            "title": "Время удержания датчиков движения/линий (сек)",
+            "title": "Время удержания датчиков движения (сек)",
             "default": 5,
             "minimum": 1,
             "maximum": 300,
-            "propertyOrder": 11
+            "propertyOrder": 9
+          }
+        },
+        "required": [
+          "id",
+          "host",
+          "username",
+          "password"
+        ]
+      }
+    },
+    "nvr_channels": {
+      "type": "object",
+      "title": "2. Настройка каналов NVR",
+      "description": "Выберите галочками, какие камеры регистратора и какие элементы управления отображать в Wiren Board. Например, для камер Ezviz отключите OSD-строки.",
+      "propertyOrder": 2,
+      "properties": {
+        "_hint": {
+          "type": "string",
+          "title": "Инструкция",
+          "default": "Сначала добавьте регистратор на вкладке «Регистраторы (NVR)» и нажмите «Записать». После этого здесь появятся все его каналы.",
+          "options": {
+            "inputAttributes": {
+              "readonly": true
+            }
+          }
+        }
+      }
+    },
+    "cameras": {
+      "type": "array",
+      "title": "3. Одиночные IP-камеры",
+      "description": "Подключение отдельных камер напрямую (без регистратора). Позволяет также управлять реле камеры и ИК-подсветкой.",
+      "format": "tabs",
+      "propertyOrder": 3,
+      "items": {
+        "type": "object",
+        "title": "Камера",
+        "headerTemplate": "{{ i1 }}. {{ self.title }} ({{ self.id }})",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Включена",
+            "default": true,
+            "propertyOrder": 1
           },
-          "features": {
+          "id": {
+            "type": "string",
+            "title": "Системный ID (латиницей, например cam_gate)",
+            "default": "cam_1",
+            "pattern": "^[a-zA-Z0-9_]+$",
+            "propertyOrder": 2
+          },
+          "title": {
+            "type": "string",
+            "title": "Название в интерфейсе WB",
+            "default": "Камера у ворот",
+            "propertyOrder": 3
+          },
+          "host": {
+            "type": "string",
+            "title": "IP-адрес камеры",
+            "default": "192.168.88.51",
+            "propertyOrder": 4
+          },
+          "port": {
+            "type": "integer",
+            "title": "HTTP порт",
+            "default": 80,
+            "propertyOrder": 5
+          },
+          "use_https": {
+            "type": "boolean",
+            "title": "Использовать HTTPS",
+            "default": false,
+            "propertyOrder": 6
+          },
+          "username": {
+            "type": "string",
+            "title": "Логин",
+            "default": "admin",
+            "propertyOrder": 7
+          },
+          "password": {
+            "type": "string",
+            "title": "Пароль",
+            "format": "password",
+            "default": "",
+            "propertyOrder": 8
+          },
+          "hold_time": {
+            "type": "integer",
+            "title": "Время удержания датчиков движения (сек)",
+            "default": 5,
+            "minimum": 1,
+            "maximum": 300,
+            "propertyOrder": 9
+          },
+          "controls": {
             "type": "object",
-            "title": "Функциональные модули",
-            "propertyOrder": 12,
+            "title": "Какие элементы показывать в Wiren Board",
+            "propertyOrder": 10,
             "properties": {
               "analytics": {
                 "type": "boolean",
-                "title": "Датчики движения, линий, зон и AcuSense (человек/авто)",
+                "title": "Датчики движения, линий и зон (VMD / Smart)",
                 "default": true,
                 "propertyOrder": 1
               },
-              "osd": {
+              "osd_1": {
                 "type": "boolean",
-                "title": "Наложение текста на видеопоток (OSD Text Overlay)",
+                "title": "OSD строка 1 (текст на видео)",
                 "default": true,
                 "propertyOrder": 2
               },
-              "io": {
+              "osd_2": {
                 "type": "boolean",
-                "title": "Управление тревожными выходами (реле камеры)",
+                "title": "OSD строка 2 (доп. строка текста)",
                 "default": false,
                 "propertyOrder": 3
               },
-              "ircut": {
+              "io": {
                 "type": "boolean",
-                "title": "Управление режимом День / Ночь / Авто (ИК-фильтр)",
+                "title": "Тревожные выходы (реле на камере)",
                 "default": false,
                 "propertyOrder": 4
+              },
+              "ircut": {
+                "type": "boolean",
+                "title": "Переключение режима День / Ночь / Авто",
+                "default": false,
+                "propertyOrder": 5
               }
             }
           }
         },
-        "required": ["id", "host", "username", "password"]
+        "required": [
+          "id",
+          "host",
+          "username",
+          "password"
+        ]
       }
+    },
+    "debug": {
+      "type": "boolean",
+      "title": "4. Сервис и отладка",
+      "description": "Включить подробный вывод событий в системный журнал (journalctl -u hikvision2wb).",
+      "default": false,
+      "propertyOrder": 4
     }
   }
 }

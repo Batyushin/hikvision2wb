@@ -49,6 +49,18 @@ class WbMqttClient:
         self._client.publish(f"{base}/meta/name", title, retain=True)
         self._client.publish(f"{base}/meta/driver", "hikvision2wb", retain=True)
 
+    def remove_control(self, dev_id: str, ctrl_id: str):
+        base = f"/devices/{dev_id}/controls/{ctrl_id}"
+        for suffix in ("", "/meta", "/meta/type", "/meta/readonly", "/meta/order", "/on"):
+            self._client.publish(f"{base}{suffix}", "", retain=True)
+
+    def remove_device(self, dev_id: str, known_controls: list):
+        for ctrl_id in known_controls:
+            self.remove_control(dev_id, ctrl_id)
+        base = f"/devices/{dev_id}"
+        for suffix in ("", "/meta", "/meta/name", "/meta/driver"):
+            self._client.publish(f"{base}{suffix}", "", retain=True)
+
     def create_control(
         self,
         dev_id: str,
