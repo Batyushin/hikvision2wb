@@ -35,6 +35,10 @@
             "type": "string",
             "title": "Системный ID (латиницей)",
             "default": "nvr_1",
+            "watch": {
+              "idx": "nvrs.i1"
+            },
+            "template": "nvr_{{idx}}",
             "pattern": "^[a-zA-Z0-9_]+$",
             "propertyOrder": 2,
             "options": {
@@ -45,6 +49,10 @@
             "type": "string",
             "title": "Название регистратора",
             "default": "Регистратор 1",
+            "watch": {
+              "idx": "nvrs.i1"
+            },
+            "template": "Регистратор {{idx}}",
             "propertyOrder": 3,
             "options": {
               "grid_columns": 5
@@ -225,6 +233,10 @@
             "type": "string",
             "title": "Системный ID (латиницей)",
             "default": "cam_1",
+            "watch": {
+              "idx": "cameras.i1"
+            },
+            "template": "cam_{{idx}}",
             "pattern": "^[a-zA-Z0-9_]+$",
             "propertyOrder": 2,
             "options": {
@@ -235,6 +247,10 @@
             "type": "string",
             "title": "Название в интерфейсе WB",
             "default": "Камера 1",
+            "watch": {
+              "idx": "cameras.i1"
+            },
+            "template": "Камера {{idx}}",
             "propertyOrder": 3,
             "options": {
               "grid_columns": 5
