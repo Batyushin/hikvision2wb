@@ -192,8 +192,14 @@
                 }
               },
               "required": [
+                "enabled",
                 "channel",
-                "name"
+                "name",
+                "hold_time",
+                "ctrl_analytics",
+                "ctrl_anpr",
+                "ctrl_osd_1",
+                "ctrl_osd_2"
               ]
             }
           }
@@ -314,6 +320,14 @@
               "grid_columns": 12,
               "layout": "grid"
             },
+            "required": [
+              "analytics",
+              "anpr",
+              "osd_1",
+              "osd_2",
+              "io",
+              "ircut"
+            ],
             "properties": {
               "analytics": {
                 "type": "boolean",
