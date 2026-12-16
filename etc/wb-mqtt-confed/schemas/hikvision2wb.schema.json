@@ -1,0 +1,140 @@
+{
+  "type": "object",
+  "title": "Интеграция Hikvision / HiWatch (hikvision2wb)",
+  "configFile": {
+    "path": "/etc/hikvision2wb.conf",
+    "service": "hikvision2wb"
+  },
+  "format": "categories",
+  "basicCategoryTitle": "Основные настройки",
+  "properties": {
+    "debug": {
+      "type": "boolean",
+      "title": "Подробное логирование (Debug)",
+      "default": false,
+      "propertyOrder": 1
+    },
+    "devices": {
+      "type": "array",
+      "title": "Камеры и регистраторы (NVR)",
+      "format": "tabs",
+      "propertyOrder": 2,
+      "items": {
+        "type": "object",
+        "title": "Устройство",
+        "headerTemplate": "{{ self.title || self.id || 'Новое устройство' }}",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Включено",
+            "default": true,
+            "propertyOrder": 1
+          },
+          "id": {
+            "type": "string",
+            "title": "Системный ID (латиницей, создаст /devices/hik_<id>)",
+            "default": "nvr_main",
+            "pattern": "^[a-zA-Z0-9_]+$",
+            "propertyOrder": 2
+          },
+          "title": {
+            "type": "string",
+            "title": "Название в интерфейсе Wiren Board",
+            "default": "Регистратор NVR",
+            "propertyOrder": 3
+          },
+          "mode": {
+            "type": "string",
+            "title": "Тип устройства",
+            "enum": ["camera", "nvr"],
+            "options": {
+              "enum_titles": [
+                "Одиночная IP-камера",
+                "Видеорегистратор NVR (создаст устройство на каждый канал)"
+              ]
+            },
+            "default": "camera",
+            "propertyOrder": 4
+          },
+          "host": {
+            "type": "string",
+            "title": "IP-адрес или хост",
+            "default": "192.168.88.50",
+            "propertyOrder": 5
+          },
+          "port": {
+            "type": "integer",
+            "title": "HTTP/HTTPS порт",
+            "default": 80,
+            "propertyOrder": 6
+          },
+          "use_https": {
+            "type": "boolean",
+            "title": "Использовать HTTPS",
+            "default": false,
+            "propertyOrder": 7
+          },
+          "username": {
+            "type": "string",
+            "title": "Логин",
+            "default": "admin",
+            "propertyOrder": 8
+          },
+          "password": {
+            "type": "string",
+            "title": "Пароль",
+            "format": "password",
+            "default": "",
+            "propertyOrder": 9
+          },
+          "channel": {
+            "type": "integer",
+            "title": "Номер канала (для одиночной камеры обычно 1)",
+            "default": 1,
+            "propertyOrder": 10
+          },
+          "hold_time": {
+            "type": "integer",
+            "title": "Время удержания датчиков движения/линий (сек)",
+            "default": 5,
+            "minimum": 1,
+            "maximum": 300,
+            "propertyOrder": 11
+          },
+          "features": {
+            "type": "object",
+            "title": "Функциональные модули",
+            "propertyOrder": 12,
+            "properties": {
+              "analytics": {
+                "type": "boolean",
+                "title": "Датчики движения, линий, зон и AcuSense (человек/авто)",
+                "default": true,
+                "propertyOrder": 1
+              },
+              "osd": {
+                "type": "boolean",
+                "title": "Наложение текста на видеопоток (OSD Text Overlay)",
+                "default": true,
+                "propertyOrder": 2
+              },
+              "io": {
+                "type": "boolean",
+                "title": "Управление тревожными выходами (реле камеры)",
+                "default": false,
+                "propertyOrder": 3
+              },
+              "ircut": {
+                "type": "boolean",
+                "title": "Управление режимом День / Ночь / Авто (ИК-фильтр)",
+                "default": false,
+                "propertyOrder": 4
+              }
+            }
+          }
+        },
+        "required": ["id", "host", "username", "password"]
+      }
+    }
+  }
+}
