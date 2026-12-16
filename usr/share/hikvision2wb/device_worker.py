@@ -17,10 +17,9 @@ def sanitize_id(name: str) -> str:
 
 
 class HikvisionDeviceWorker:
-    def __init__(self, cfg: dict, mqtt_client: WbMqttClient, nvr_channels_cfg: dict = None):
+    def __init__(self, cfg: dict, mqtt_client: WbMqttClient):
         self.cfg = cfg
         self.mqtt = mqtt_client
-        self.nvr_channels_cfg = nvr_channels_cfg or {}
         self.isapi = IsapiClient(
             host=cfg["host"],
             port=cfg.get("port", 80),
@@ -34,49 +33,65 @@ class HikvisionDeviceWorker:
         self.channel_devices: Dict[int, str] = {}
         self.channel_online_state: Dict[int, bool] = {}
         self.channel_analytics_enabled: Dict[int, bool] = {}
-        self.discovered_channels: List[dict] = []
 
         self.created_controls: Set[Tuple[str, str]] = set()
         self.reset_tasks: Dict[Tuple[str, str], asyncio.Task] = {}
 
     async def discover_and_setup(self) -> List[dict]:
-        """Опрашивает устройство, создаёт включённые карточки в WB и возвращает список каналов (для NVR)."""
+        """
+        Опрашивает устройство, при необходимости заполняет список channels в конфиге NVR
+        и создаёт включённые карточки в Wiren Board.
+        Возвращает актуальный список каналов для записи в конфиг (если он был пустым).
+        """
         base_id = f"hik_{sanitize_id(self.cfg['id'])}"
         base_title = self.cfg.get("title") or self.cfg["id"]
 
         if self.mode == "nvr":
-            channels = await self.isapi.get_nvr_channels()
-            if not channels:
-                log.warning("[%s] Не удалось получить каналы NVR, пробуем канал 1", base_id)
-                channels = [{"id": 1, "name": "Channel_1", "model": "", "online": True}]
+            live_channels = await self.isapi.get_nvr_channels()
+            live_map = {int(c["id"]): c for c in live_channels}
 
-            self.discovered_channels = channels
+            configured_list = self.cfg.get("channels") or []
+            updated_config_list = []
 
-            for ch in channels:
-                ch_id = int(ch["id"])
-                ch_slug = sanitize_id(str(ch["name"]))
-                wb_dev_id = f"{base_id}_ch{ch_id}_{ch_slug}"
+            if not configured_list:
+                # Первый запуск NVR — формируем готовую таблицу каналов из ответа регистратора
+                if not live_channels:
+                    live_channels = [{"id": 1, "name": "Channel_1", "model": "", "online": True}]
+                for ch in live_channels:
+                    cid = int(ch["id"])
+                    model_suffix = f" ({ch['model']})" if ch.get("model") else ""
+                    item = {
+                        "channel": cid,
+                        "enabled": bool(ch.get("online", True)),
+                        "name": f"{ch['name']}{model_suffix}",
+                        "ctrl_analytics": True,
+                        "ctrl_osd_1": True,
+                        "ctrl_osd_2": False,
+                    }
+                    configured_list.append(item)
+                    updated_config_list.append(item)
 
-                # Индивидуальные настройки канала из вкладки «2. Настройка каналов NVR»
-                ch_user_cfg = self.nvr_channels_cfg.get(f"ch_{ch_id}", {})
-                # По умолчанию включены только те каналы, где физически подключена камера
-                is_enabled = ch_user_cfg.get("enabled", bool(ch.get("online", True)))
+            for item in configured_list:
+                ch_id = int(item.get("channel", 1))
+                is_enabled = item.get("enabled", True)
+                raw_name = (item.get("name") or f"Channel_{ch_id}").strip()
 
+                wb_dev_id = f"{base_id}_ch{ch_id}"
                 if not is_enabled:
-                    log.info("[%s] Канал %s (%s) отключён пользователем — скрываем из WB", base_id, ch_id, ch["name"])
-                    self.mqtt.remove_device(wb_dev_id, ["online", "motion", "osd_text_1", "osd_text_2"])
+                    log.info("[%s] Канал %s (%s) отключён в таблице — пропускаем", base_id, ch_id, raw_name)
                     continue
 
-                custom_name = (ch_user_cfg.get("custom_title") or "").strip()
-                wb_title = custom_name if custom_name else f"{base_title}: {ch['name']} (CH{ch_id})"
+                wb_title = f"{base_title}: {raw_name} (CH{ch_id})"
+                live_info = live_map.get(ch_id, {})
+                ch_online = bool(live_info.get("online", True))
 
                 self.channel_devices[ch_id] = wb_dev_id
-                self.channel_online_state[ch_id] = bool(ch.get("online", True))
+                self.channel_online_state[ch_id] = ch_online
 
                 ctrls_cfg = {
-                    "analytics": ch_user_cfg.get("ctrl_analytics", True),
-                    "osd_1": ch_user_cfg.get("ctrl_osd_1", True),
-                    "osd_2": ch_user_cfg.get("ctrl_osd_2", False),
+                    "analytics": item.get("ctrl_analytics", True),
+                    "osd_1": item.get("ctrl_osd_1", True),
+                    "osd_2": item.get("ctrl_osd_2", False),
                     "io": False,
                     "ircut": False,
                 }
@@ -87,9 +102,10 @@ class HikvisionDeviceWorker:
                     wb_title,
                     channel=ch_id,
                     ctrls_cfg=ctrls_cfg,
-                    initial_online=self.channel_online_state[ch_id],
+                    initial_online=ch_online,
                 )
-            return channels
+
+            return updated_config_list
 
         else:
             ch_id = int(self.cfg.get("channel", 1))
@@ -141,7 +157,6 @@ class HikvisionDeviceWorker:
         else:
             self.mqtt.remove_control(wb_dev_id, "motion")
 
-        # Строки OSD (1 и 2)
         need_osd_1 = ctrls_cfg.get("osd_1", True)
         need_osd_2 = ctrls_cfg.get("osd_2", False)
 

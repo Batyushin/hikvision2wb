@@ -9,8 +9,8 @@
   "properties": {
     "nvrs": {
       "type": "array",
-      "title": "1. Регистраторы (NVR)",
-      "description": "Добавьте регистратор, укажите IP, логин и пароль и нажмите «Записать». Через 3 секунды обновите страницу браузера (F5 / Cmd+R) — каналы появятся в блоке ниже.",
+      "title": "1. Видеорегистраторы (NVR)",
+      "description": "Добавьте регистратор, укажите IP, логин и пароль и нажмите «Записать» — сервис автоматически опросит регистратор и заполнит таблицу каналов ниже.",
       "format": "tabs",
       "propertyOrder": 1,
       "items": {
@@ -75,6 +75,66 @@
             "minimum": 1,
             "maximum": 300,
             "propertyOrder": 9
+          },
+          "channels": {
+            "type": "array",
+            "title": "Каналы регистратора (заполняются автоматически при первом сохранении)",
+            "description": "Снимите галочку «Вкл» для пустых каналов или «OSD 1» для камер Ezviz, чтобы не захламлять интерфейс.",
+            "format": "table",
+            "propertyOrder": 10,
+            "items": {
+              "type": "object",
+              "title": "Канал",
+              "properties": {
+                "channel": {
+                  "type": "integer",
+                  "title": "№",
+                  "default": 1,
+                  "minimum": 1,
+                  "maximum": 64,
+                  "propertyOrder": 1,
+                  "options": {
+                    "inputAttributes": {
+                      "style": "width: 55px;"
+                    }
+                  }
+                },
+                "enabled": {
+                  "type": "boolean",
+                  "title": "Вкл",
+                  "default": true,
+                  "propertyOrder": 2
+                },
+                "name": {
+                  "type": "string",
+                  "title": "Имя камеры в WB",
+                  "default": "Камера",
+                  "propertyOrder": 3
+                },
+                "ctrl_analytics": {
+                  "type": "boolean",
+                  "title": "Движение / Smart",
+                  "default": true,
+                  "propertyOrder": 4
+                },
+                "ctrl_osd_1": {
+                  "type": "boolean",
+                  "title": "OSD 1",
+                  "default": true,
+                  "propertyOrder": 5
+                },
+                "ctrl_osd_2": {
+                  "type": "boolean",
+                  "title": "OSD 2",
+                  "default": false,
+                  "propertyOrder": 6
+                }
+              },
+              "required": [
+                "channel",
+                "name"
+              ]
+            }
           }
         },
         "required": [
@@ -85,33 +145,12 @@
         ]
       }
     },
-    "nvr_channels": {
-      "type": "object",
-      "title": "2. Настройка каналов NVR",
-      "description": "Выберите галочками, какие камеры регистратора и какие элементы управления отображать в Wiren Board. Например, для камер Ezviz отключите OSD-строки.",
-      "propertyOrder": 2,
-      "options": {
-        "disable_properties": true
-      },
-      "properties": {
-        "_hint": {
-          "type": "string",
-          "title": "Каналы ещё не загружены",
-          "default": "1) Добавьте регистратор в разделе «1. Регистраторы (NVR)» и нажмите «Записать». 2) Подождите 3 секунды и обновите страницу браузера (F5 / Cmd+R).",
-          "options": {
-            "inputAttributes": {
-              "readonly": true
-            }
-          }
-        }
-      }
-    },
     "cameras": {
       "type": "array",
-      "title": "3. Одиночные IP-камеры",
+      "title": "2. Одиночные IP-камеры",
       "description": "Подключение отдельных камер напрямую (без регистратора). Позволяет также управлять реле камеры и ИК-подсветкой.",
       "format": "tabs",
-      "propertyOrder": 3,
+      "propertyOrder": 2,
       "items": {
         "type": "object",
         "title": "Камера",
@@ -228,7 +267,7 @@
       "type": "boolean",
       "title": "Подробное логирование (Debug)",
       "default": false,
-      "propertyOrder": 4
+      "propertyOrder": 3
     }
   }
 }

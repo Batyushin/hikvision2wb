@@ -11,81 +11,12 @@ SCHEMA_PATHS = [
 ]
 
 
-def build_schema(discovered_nvrs: Dict[str, List[dict]]) -> dict:
+def build_schema(discovered_nvrs: Dict[str, List[dict]] = None) -> dict:
     """
-    Генерирует JSON-схему для wb-mqtt-confed.
-    Для каждого настроенного NVR создаёт секцию с чекбоксами по каждому найденному каналу.
+    Статическая железобетонная JSON-схема для wb-mqtt-confed.
+    Каналы NVR хранятся прямо в массиве channels внутри каждого регистратора —
+    wb-mqtt-confed гарантированно отображает их без перезагрузки схемы и кэша.
     """
-    nvr_channel_properties = {}
-    order = 1
-
-    for nvr_id, channels in discovered_nvrs.items():
-        ch_props = {}
-        for ch in channels:
-            cid = str(ch["id"])
-            model_hint = f" [{ch['model']}]" if ch.get("model") else ""
-            status_hint = "" if ch.get("online", True) else " (камера не подключена)"
-            ch_title = f"Канал {cid}: {ch['name']}{model_hint}{status_hint}"
-
-            ch_props[f"ch_{cid}"] = {
-                "type": "object",
-                "title": ch_title,
-                "propertyOrder": int(cid),
-                "options": {
-                    "collapsed": not ch.get("online", True),
-                    "disable_properties": True,
-                },
-                "properties": {
-                    "enabled": {
-                        "type": "boolean",
-                        "title": "Показывать камеру в Wiren Board",
-                        "default": bool(ch.get("online", True)),
-                        "propertyOrder": 1,
-                    },
-                    "custom_title": {
-                        "type": "string",
-                        "title": "Имя в интерфейсе WB (если пусто — возьмётся с регистратора)",
-                        "default": "",
-                        "propertyOrder": 2,
-                    },
-                    "ctrl_analytics": {
-                        "type": "boolean",
-                        "title": "Датчики движения, линий и зон (VMD / Smart)",
-                        "default": True,
-                        "propertyOrder": 3,
-                    },
-                    "ctrl_osd_1": {
-                        "type": "boolean",
-                        "title": "OSD строка 1 (вывод текста поверх видео)",
-                        "default": True,
-                        "propertyOrder": 4,
-                    },
-                    "ctrl_osd_2": {
-                        "type": "boolean",
-                        "title": "OSD строка 2 (дополнительная строка текста)",
-                        "default": False,
-                        "propertyOrder": 5,
-                    },
-                },
-            }
-
-        nvr_channel_properties[nvr_id] = {
-            "type": "object",
-            "title": f"Каналы регистратора ({nvr_id})",
-            "propertyOrder": order,
-            "options": {"disable_properties": True},
-            "properties": ch_props,
-        }
-        order += 1
-
-    if not nvr_channel_properties:
-        nvr_channel_properties["_hint"] = {
-            "type": "string",
-            "title": "Каналы ещё не загружены",
-            "default": "1) Добавьте регистратор в разделе «1. Регистраторы (NVR)» и нажмите «Записать». 2) Подождите 3 секунды и обновите страницу браузера (F5 / Cmd+R).",
-            "options": {"inputAttributes": {"readonly": True}},
-        }
-
     return {
         "type": "object",
         "title": "Интеграция Hikvision / HiWatch (hikvision2wb)",
@@ -97,8 +28,8 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]]) -> dict:
         "properties": {
             "nvrs": {
                 "type": "array",
-                "title": "1. Регистраторы (NVR)",
-                "description": "Добавьте регистратор, укажите IP, логин и пароль и нажмите «Записать». Через 3 секунды обновите страницу браузера (F5 / Cmd+R) — каналы появятся в блоке ниже.",
+                "title": "1. Видеорегистраторы (NVR)",
+                "description": "Добавьте регистратор, укажите IP, логин и пароль и нажмите «Записать» — сервис автоматически опросит регистратор и заполнит таблицу каналов ниже.",
                 "format": "tabs",
                 "propertyOrder": 1,
                 "items": {
@@ -164,24 +95,69 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]]) -> dict:
                             "maximum": 300,
                             "propertyOrder": 9,
                         },
+                        "channels": {
+                            "type": "array",
+                            "title": "Каналы регистратора (заполняются автоматически при первом сохранении)",
+                            "description": "Снимите галочку «Вкл» для пустых каналов или «OSD 1» для камер Ezviz, чтобы не захламлять интерфейс.",
+                            "format": "table",
+                            "propertyOrder": 10,
+                            "items": {
+                                "type": "object",
+                                "title": "Канал",
+                                "properties": {
+                                    "channel": {
+                                        "type": "integer",
+                                        "title": "№",
+                                        "default": 1,
+                                        "minimum": 1,
+                                        "maximum": 64,
+                                        "propertyOrder": 1,
+                                        "options": {"inputAttributes": {"style": "width: 55px;"}},
+                                    },
+                                    "enabled": {
+                                        "type": "boolean",
+                                        "title": "Вкл",
+                                        "default": True,
+                                        "propertyOrder": 2,
+                                    },
+                                    "name": {
+                                        "type": "string",
+                                        "title": "Имя камеры в WB",
+                                        "default": "Камера",
+                                        "propertyOrder": 3,
+                                    },
+                                    "ctrl_analytics": {
+                                        "type": "boolean",
+                                        "title": "Движение / Smart",
+                                        "default": True,
+                                        "propertyOrder": 4,
+                                    },
+                                    "ctrl_osd_1": {
+                                        "type": "boolean",
+                                        "title": "OSD 1",
+                                        "default": True,
+                                        "propertyOrder": 5,
+                                    },
+                                    "ctrl_osd_2": {
+                                        "type": "boolean",
+                                        "title": "OSD 2",
+                                        "default": False,
+                                        "propertyOrder": 6,
+                                    },
+                                },
+                                "required": ["channel", "name"],
+                            },
+                        },
                     },
                     "required": ["id", "host", "username", "password"],
                 },
             },
-            "nvr_channels": {
-                "type": "object",
-                "title": "2. Настройка каналов NVR",
-                "description": "Выберите галочками, какие камеры регистратора и какие элементы управления отображать в Wiren Board. Например, для камер Ezviz отключите OSD-строки.",
-                "propertyOrder": 2,
-                "options": {"disable_properties": True},
-                "properties": nvr_channel_properties,
-            },
             "cameras": {
                 "type": "array",
-                "title": "3. Одиночные IP-камеры",
+                "title": "2. Одиночные IP-камеры",
                 "description": "Подключение отдельных камер напрямую (без регистратора). Позволяет также управлять реле камеры и ИК-подсветкой.",
                 "format": "tabs",
-                "propertyOrder": 3,
+                "propertyOrder": 2,
                 "items": {
                     "type": "object",
                     "title": "Камера",
@@ -291,16 +267,15 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]]) -> dict:
                 "type": "boolean",
                 "title": "Подробное логирование (Debug)",
                 "default": False,
-                "propertyOrder": 4,
+                "propertyOrder": 3,
             },
         },
     }
 
 
-def write_schema_file(discovered_nvrs: Dict[str, List[dict]]) -> bool:
+def write_schema_file(discovered_nvrs: Dict[str, List[dict]] = None) -> bool:
     schema = build_schema(discovered_nvrs)
     content = json.dumps(schema, ensure_ascii=False, indent=2)
-
     written = False
     for path in SCHEMA_PATHS:
         parent = os.path.dirname(path)
@@ -312,6 +287,5 @@ def write_schema_file(discovered_nvrs: Dict[str, List[dict]]) -> bool:
             if old_content != content:
                 with open(path, "w", encoding="utf-8") as f:
                     f.write(content)
-                log.info("Схема wb-mqtt-confed обновлена: %s", path)
                 written = True
     return written
