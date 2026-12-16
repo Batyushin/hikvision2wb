@@ -168,7 +168,7 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]] = None) -> dict:
                                         "options": {"grid_columns": 6},
                                     },
                                 },
-                                "required": ["enabled", "channel", "name", "hold_time", "ctrl_analytics", "ctrl_anpr", "ctrl_osd_1", "ctrl_osd_2"],
+                                "required": ["channel", "name"],
                             },
                         },
                     },
@@ -259,7 +259,6 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]] = None) -> dict:
                             "title": "Какие элементы показывать в Wiren Board",
                             "propertyOrder": 10,
                             "options": {"disable_properties": True, "grid_columns": 12, "layout": "grid"},
-                            "required": ["analytics", "anpr", "osd_1", "osd_2", "io", "ircut"],
                             "properties": {
                                 "analytics": {
                                     "type": "boolean",

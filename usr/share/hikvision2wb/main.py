@@ -82,6 +82,10 @@ async def main():
         if "hold_time" in nvr_cfg:
             del nvr_cfg["hold_time"]
             cfg_modified = True
+        for ch in nvr_cfg.get("channels", []):
+            if "ctrl_anpr" not in ch:
+                ch["ctrl_anpr"] = False
+                cfg_modified = True
 
         if not nvr_cfg.get("enabled", True):
             continue
@@ -100,6 +104,10 @@ async def main():
 
     # 2. Инициализируем одиночные камеры
     for cam_cfg in cfg.get("cameras", []):
+        ctrls = cam_cfg.setdefault("controls", {})
+        if "anpr" not in ctrls:
+            ctrls["anpr"] = False
+            cfg_modified = True
         if not cam_cfg.get("enabled", True):
             continue
         worker_cfg = dict(cam_cfg)
