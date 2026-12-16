@@ -33,7 +33,7 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]] = None) -> dict:
                 "items": {
                     "type": "object",
                     "title": "Регистратор",
-                    "headerTemplate": "{{ self.title }} ({{ self.id }})",
+                    "headerTemplate": "{{ i1 }}. {{ self.title }} ({{ self.id }})",
                     "options": {"layout": "grid", "disable_properties": True},
                     "properties": {
                         "enabled": {
@@ -47,8 +47,6 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]] = None) -> dict:
                             "type": "string",
                             "title": "Системный ID (латиницей)",
                             "default": "nvr_1",
-                            "watch": {"idx": "nvrs.i1"},
-                            "template": "nvr_{{idx}}",
                             "pattern": "^[a-zA-Z0-9_]+$",
                             "propertyOrder": 2,
                             "options": {"grid_columns": 4},
@@ -57,8 +55,6 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]] = None) -> dict:
                             "type": "string",
                             "title": "Название регистратора",
                             "default": "Регистратор 1",
-                            "watch": {"idx": "nvrs.i1"},
-                            "template": "Регистратор {{idx}}",
                             "propertyOrder": 3,
                             "options": {"grid_columns": 5},
                         },
@@ -181,7 +177,7 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]] = None) -> dict:
                 "items": {
                     "type": "object",
                     "title": "Камера",
-                    "headerTemplate": "{{ self.title }} ({{ self.id }})",
+                    "headerTemplate": "{{ i1 }}. {{ self.title }} ({{ self.id }})",
                     "options": {"layout": "grid", "disable_properties": True},
                     "properties": {
                         "enabled": {
@@ -195,8 +191,6 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]] = None) -> dict:
                             "type": "string",
                             "title": "Системный ID (латиницей)",
                             "default": "cam_1",
-                            "watch": {"idx": "cameras.i1"},
-                            "template": "cam_{{idx}}",
                             "pattern": "^[a-zA-Z0-9_]+$",
                             "propertyOrder": 2,
                             "options": {"grid_columns": 4},
@@ -205,8 +199,6 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]] = None) -> dict:
                             "type": "string",
                             "title": "Название в интерфейсе WB",
                             "default": "Камера 1",
-                            "watch": {"idx": "cameras.i1"},
-                            "template": "Камера {{idx}}",
                             "propertyOrder": 3,
                             "options": {"grid_columns": 5},
                         },
