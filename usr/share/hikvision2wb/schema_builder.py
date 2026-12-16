@@ -24,7 +24,7 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]]) -> dict:
         for ch in channels:
             cid = str(ch["id"])
             model_hint = f" [{ch['model']}]" if ch.get("model") else ""
-            status_hint = "" if ch.get("online", True) else " (не подключена)"
+            status_hint = "" if ch.get("online", True) else " (камера не подключена)"
             ch_title = f"Канал {cid}: {ch['name']}{model_hint}{status_hint}"
 
             ch_props[f"ch_{cid}"] = {
@@ -77,26 +77,24 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]]) -> dict:
     if not nvr_channel_properties:
         nvr_channel_properties["_hint"] = {
             "type": "string",
-            "title": "Инструкция",
-            "default": "Сначала добавьте регистратор на вкладке «Регистраторы (NVR)» и нажмите «Записать». После этого здесь появятся все его каналы.",
+            "title": "Каналы ещё не загружены",
+            "default": "1) Добавьте регистратор на вкладке «1. Регистраторы (NVR)» и нажмите «Записать». 2) Подождите 3 секунды и обновите страницу браузера (F5 / Cmd+R).",
             "options": {"inputAttributes": {"readonly": True}},
         }
 
     return {
         "type": "object",
-        "title": "Hikvision / HiWatch (hikvision2wb)",
+        "title": "Интеграция Hikvision / HiWatch (hikvision2wb)",
         "description": "Интеграция IP-камер и видеорегистраторов Hikvision / HiWatch в виртуальные устройства Wiren Board. Автор: Дмитрий Батюшин (@red_ik) — github.com/Batyushin/hikvision2wb",
         "configFile": {
             "path": "/etc/hikvision2wb.conf",
             "service": "hikvision2wb",
         },
-        "format": "categories",
-        "basicCategoryTitle": "1. Регистраторы (NVR)",
         "properties": {
             "nvrs": {
                 "type": "array",
-                "title": "Видеорегистраторы NVR",
-                "description": "Добавьте регистратор, укажите IP, логин и пароль и нажмите «Записать» — сервис автоматически прочитает все каналы и покажет их на соседней вкладке.",
+                "title": "1. Регистраторы (NVR)",
+                "description": "Добавьте регистратор, укажите IP, логин и пароль и нажмите «Записать». Через 3 секунды обновите страницу браузера (F5 / Cmd+R) — каналы появятся в блоке ниже.",
                 "format": "tabs",
                 "propertyOrder": 1,
                 "items": {
@@ -285,8 +283,7 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]]) -> dict:
             },
             "debug": {
                 "type": "boolean",
-                "title": "4. Сервис и отладка",
-                "description": "Включить подробный вывод событий в системный журнал (journalctl -u hikvision2wb).",
+                "title": "Подробное логирование (Debug)",
                 "default": False,
                 "propertyOrder": 4,
             },
