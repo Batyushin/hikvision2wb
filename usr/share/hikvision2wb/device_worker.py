@@ -9,27 +9,6 @@ from mqtt_client import WbMqttClient
 
 log = logging.getLogger("hikvision2wb.worker")
 
-RUS_NAME_MAP = {
-    "podezd": "Подъезд",
-    "pod_ezd": "Подъезд",
-    "dvor": "Двор",
-    "dvor_zadniy": "Задний двор",
-    "zadniy_dvor": "Задний двор",
-    "garage": "Гараж",
-    "garazh": "Гараж",
-    "dvor_garage": "Двор у гаража",
-    "podval": "Подвал",
-    "vorota": "Ворота",
-    "kalitka": "Калитка",
-    "ulitsa": "Улица",
-    "dom": "Дом",
-    "terrasa": "Терраса",
-    "veranda": "Веранда",
-    "koridor": "Коридор",
-    "kuhnya": "Кухня",
-    "zal": "Зал",
-}
-
 
 def sanitize_id(name: str) -> str:
     s = re.sub(r"[^a-zA-Z0-9_]", "_", name.strip().lower())
@@ -37,14 +16,11 @@ def sanitize_id(name: str) -> str:
     return s or "cam"
 
 
-def localize_channel_name(raw_name: str, cid: int) -> str:
+def format_default_channel_name(raw_name: str, cid: int) -> str:
     clean = raw_name.strip()
     m = re.match(r"^Channel[_\s-]*(\d+)$", clean, flags=re.IGNORECASE)
     if m:
         return f"Канал {m.group(1)}"
-    slug = sanitize_id(clean)
-    if slug in RUS_NAME_MAP:
-        return RUS_NAME_MAP[slug]
     return clean or f"Канал {cid}"
 
 
@@ -86,11 +62,11 @@ class HikvisionDeviceWorker:
                     live_channels = [{"id": 1, "name": "Channel_1", "model": "", "online": True}]
                 for ch in live_channels:
                     cid = int(ch["id"])
-                    rus_name = localize_channel_name(str(ch["name"]), cid)
+                    ch_name = format_default_channel_name(str(ch["name"]), cid)
                     item = {
                         "channel": cid,
                         "enabled": bool(ch.get("online", True)),
-                        "name": rus_name,
+                        "name": ch_name,
                         "hold_time": 5,
                         "ctrl_analytics": True,
                         "ctrl_osd_1": True,
@@ -109,7 +85,7 @@ class HikvisionDeviceWorker:
                     log.info("[%s] Канал %s (%s) отключён — пропускаем", base_id, ch_id, raw_name)
                     continue
 
-                wb_title = f"{base_title}: {raw_name} (CH{ch_id})"
+                wb_title = f"{base_title}: {raw_name} (Канал {ch_id})"
                 live_info = live_map.get(ch_id, {})
                 ch_online = bool(live_info.get("online", True))
 
@@ -239,7 +215,7 @@ class HikvisionDeviceWorker:
             self.mqtt.create_control(
                 wb_dev_id,
                 "ir_mode",
-                "Режим ИК (auto/day/night)",
+                "Режим ИК (авто / день / ночь)",
                 ctrl_type="text",
                 readonly=False,
                 order=order,
