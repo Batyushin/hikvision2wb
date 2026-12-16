@@ -9,11 +9,43 @@ from mqtt_client import WbMqttClient
 
 log = logging.getLogger("hikvision2wb.worker")
 
+RUS_NAME_MAP = {
+    "podezd": "Подъезд",
+    "pod_ezd": "Подъезд",
+    "dvor": "Двор",
+    "dvor_zadniy": "Задний двор",
+    "zadniy_dvor": "Задний двор",
+    "garage": "Гараж",
+    "garazh": "Гараж",
+    "dvor_garage": "Двор у гаража",
+    "podval": "Подвал",
+    "vorota": "Ворота",
+    "kalitka": "Калитка",
+    "ulitsa": "Улица",
+    "dom": "Дом",
+    "terrasa": "Терраса",
+    "veranda": "Веранда",
+    "koridor": "Коридор",
+    "kuhnya": "Кухня",
+    "zal": "Зал",
+}
+
 
 def sanitize_id(name: str) -> str:
     s = re.sub(r"[^a-zA-Z0-9_]", "_", name.strip().lower())
     s = re.sub(r"_+", "_", s).strip("_")
     return s or "cam"
+
+
+def localize_channel_name(raw_name: str, cid: int) -> str:
+    clean = raw_name.strip()
+    m = re.match(r"^Channel[_\s-]*(\d+)$", clean, flags=re.IGNORECASE)
+    if m:
+        return f"Канал {m.group(1)}"
+    slug = sanitize_id(clean)
+    if slug in RUS_NAME_MAP:
+        return RUS_NAME_MAP[slug]
+    return clean or f"Канал {cid}"
 
 
 class HikvisionDeviceWorker:
@@ -54,12 +86,12 @@ class HikvisionDeviceWorker:
                     live_channels = [{"id": 1, "name": "Channel_1", "model": "", "online": True}]
                 for ch in live_channels:
                     cid = int(ch["id"])
-                    model_suffix = f" ({ch['model']})" if ch.get("model") else ""
+                    rus_name = localize_channel_name(str(ch["name"]), cid)
                     item = {
                         "channel": cid,
                         "enabled": bool(ch.get("online", True)),
-                        "name": f"{ch['name']}{model_suffix}",
-                        "hold_time": self.default_hold_time,
+                        "name": rus_name,
+                        "hold_time": 5,
                         "ctrl_analytics": True,
                         "ctrl_osd_1": True,
                         "ctrl_osd_2": False,
@@ -70,7 +102,7 @@ class HikvisionDeviceWorker:
             for item in configured_list:
                 ch_id = int(item.get("channel", 1))
                 is_enabled = item.get("enabled", True)
-                raw_name = (item.get("name") or f"Channel_{ch_id}").strip()
+                raw_name = (item.get("name") or f"Канал {ch_id}").strip()
 
                 wb_dev_id = f"{base_id}_ch{ch_id}"
                 if not is_enabled:
@@ -83,7 +115,7 @@ class HikvisionDeviceWorker:
 
                 self.channel_devices[ch_id] = wb_dev_id
                 self.channel_online_state[ch_id] = ch_online
-                self.channel_hold_times[ch_id] = int(item.get("hold_time", self.default_hold_time))
+                self.channel_hold_times[ch_id] = int(item.get("hold_time", 5))
 
                 ctrls_cfg = {
                     "analytics": item.get("ctrl_analytics", True),

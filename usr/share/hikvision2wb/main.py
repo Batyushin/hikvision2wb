@@ -46,6 +46,10 @@ async def main():
 
     # 1. Инициализируем регистраторы NVR
     for nvr_cfg in cfg.get("nvrs", []):
+        if "hold_time" in nvr_cfg:
+            del nvr_cfg["hold_time"]
+            cfg_modified = True
+
         if not nvr_cfg.get("enabled", True):
             continue
 
@@ -77,7 +81,7 @@ async def main():
 
     if cfg_modified:
         save_config(cfg)
-        log.info("Таблица каналов NVR сохранена в %s", CONFIG_PATH)
+        log.info("Конфигурация %s обновлена", CONFIG_PATH)
 
     if not workers:
         log.warning("Нет активных регистраторов или камер в %s", CONFIG_PATH)

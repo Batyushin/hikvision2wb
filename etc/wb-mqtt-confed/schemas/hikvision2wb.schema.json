@@ -10,7 +10,7 @@
     "nvrs": {
       "type": "array",
       "title": "1. Видеорегистраторы (NVR)",
-      "description": "Добавьте регистратор, укажите IP, логин и пароль и нажмите «Записать» — сервис автоматически определит число каналов регистратора и заполнит их список ниже.",
+      "description": "Добавьте регистратор, укажите IP, логин и пароль и нажмите «Записать» — сервис автоматически определит число каналов регистратора и заполнит вкладки ниже.",
       "format": "tabs",
       "propertyOrder": 1,
       "items": {
@@ -18,7 +18,8 @@
         "title": "Регистратор",
         "headerTemplate": "{{ i1 }}. {{ self.title }} ({{ self.id }})",
         "options": {
-          "layout": "grid"
+          "layout": "grid",
+          "disable_properties": true
         },
         "properties": {
           "enabled": {
@@ -97,8 +98,8 @@
           },
           "channels": {
             "type": "array",
-            "title": "Каналы регистратора (определяются автоматически при первом сохранении)",
-            "description": "Выберите вкладку нужного канала: можно отключить пустой порт, задать индивидуальное время удержания датчика движения или убрать лишние OSD-строки (например, для камер Ezviz).",
+            "title": "Каналы регистратора (заполняются автоматически при первом сохранении)",
+            "description": "Выберите вкладку канала (CH1, CH2...) для индивидуальной настройки имени, времени удержания датчика движения и отображения OSD.",
             "format": "tabs-top",
             "propertyOrder": 9,
             "options": {
@@ -107,9 +108,10 @@
             "items": {
               "type": "object",
               "title": "Канал",
-              "headerTemplate": "CH{{ self.channel }}: {{ self.name }}",
+              "headerTemplate": "CH{{ self.channel }}",
               "options": {
-                "layout": "grid"
+                "layout": "grid",
+                "disable_properties": true
               },
               "properties": {
                 "enabled": {
@@ -206,7 +208,8 @@
         "title": "Камера",
         "headerTemplate": "{{ i1 }}. {{ self.title }} ({{ self.id }})",
         "options": {
-          "layout": "grid"
+          "layout": "grid",
+          "disable_properties": true
         },
         "properties": {
           "enabled": {

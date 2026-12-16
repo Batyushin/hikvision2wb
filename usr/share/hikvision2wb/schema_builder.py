@@ -13,7 +13,8 @@ SCHEMA_PATHS = [
 
 def build_schema(discovered_nvrs: Dict[str, List[dict]] = None) -> dict:
     """
-    Статическая JSON-схема для wb-mqtt-confed с многоэтажной сеткой (grid) для каждого канала NVR.
+    Статическая JSON-схема для wb-mqtt-confed с компактными вкладками CH1..CHN
+    и индивидуальными настройками для каждой камеры/канала.
     """
     return {
         "type": "object",
@@ -27,14 +28,14 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]] = None) -> dict:
             "nvrs": {
                 "type": "array",
                 "title": "1. Видеорегистраторы (NVR)",
-                "description": "Добавьте регистратор, укажите IP, логин и пароль и нажмите «Записать» — сервис автоматически определит число каналов регистратора и заполнит их список ниже.",
+                "description": "Добавьте регистратор, укажите IP, логин и пароль и нажмите «Записать» — сервис автоматически определит число каналов регистратора и заполнит вкладки ниже.",
                 "format": "tabs",
                 "propertyOrder": 1,
                 "items": {
                     "type": "object",
                     "title": "Регистратор",
                     "headerTemplate": "{{ i1 }}. {{ self.title }} ({{ self.id }})",
-                    "options": {"layout": "grid"},
+                    "options": {"layout": "grid", "disable_properties": True},
                     "properties": {
                         "enabled": {
                             "type": "boolean",
@@ -96,16 +97,16 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]] = None) -> dict:
                         },
                         "channels": {
                             "type": "array",
-                            "title": "Каналы регистратора (определяются автоматически при первом сохранении)",
-                            "description": "Выберите вкладку нужного канала: можно отключить пустой порт, задать индивидуальное время удержания датчика движения или убрать лишние OSD-строки (например, для камер Ezviz).",
+                            "title": "Каналы регистратора (заполняются автоматически при первом сохранении)",
+                            "description": "Выберите вкладку канала (CH1, CH2...) для индивидуальной настройки имени, времени удержания датчика движения и отображения OSD.",
                             "format": "tabs-top",
                             "propertyOrder": 9,
                             "options": {"grid_columns": 12},
                             "items": {
                                 "type": "object",
                                 "title": "Канал",
-                                "headerTemplate": "CH{{ self.channel }}: {{ self.name }}",
-                                "options": {"layout": "grid"},
+                                "headerTemplate": "CH{{ self.channel }}",
+                                "options": {"layout": "grid", "disable_properties": True},
                                 "properties": {
                                     "enabled": {
                                         "type": "boolean",
@@ -178,7 +179,7 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]] = None) -> dict:
                     "type": "object",
                     "title": "Камера",
                     "headerTemplate": "{{ i1 }}. {{ self.title }} ({{ self.id }})",
-                    "options": {"layout": "grid"},
+                    "options": {"layout": "grid", "disable_properties": True},
                     "properties": {
                         "enabled": {
                             "type": "boolean",
