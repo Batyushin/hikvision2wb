@@ -40,6 +40,7 @@ class HikvisionDeviceWorker:
 
         self.channel_devices: Dict[int, str] = {}
         self.channel_online_state: Dict[int, bool] = {}
+        self._stream_online = False
         self.channel_analytics_enabled: Dict[int, bool] = {}
         self.channel_anpr_enabled: Dict[int, bool] = {}
         self.channel_hold_times: Dict[int, int] = {}
@@ -147,7 +148,19 @@ class HikvisionDeviceWorker:
         if not self.channel_devices:
             log.info("[%s] Нет активных каналов для прослушивания потока", self.cfg["id"])
             return
-        await self._stream_loop()
+        if self.mode != "nvr":
+            await self._stream_loop()
+            return
+
+        status_task = asyncio.create_task(self._nvr_channel_status_loop())
+        try:
+            await self._stream_loop()
+        finally:
+            status_task.cancel()
+            try:
+                await status_task
+            except asyncio.CancelledError:
+                pass
 
     async def stop(self):
         for task in self.reset_tasks.values():
@@ -167,7 +180,10 @@ class HikvisionDeviceWorker:
             self._ensure_sensor(wb_dev_id, "motion", "Движение (VMD)", order)
             order += 1
         else:
-            self.mqtt.remove_control(wb_dev_id, "motion")
+            self.mqtt.remove_controls_by_prefixes(
+                wb_dev_id,
+                ("motion", "line_", "zone_", "region_in_", "region_out_", "tamper", "alarm_in_"),
+            )
 
         if ctrls_cfg.get("anpr", False):
             self._ensure_sensor(wb_dev_id, "plate_detected", "Фиксация автономера", order)
@@ -215,23 +231,26 @@ class HikvisionDeviceWorker:
 
         if ctrls_cfg.get("io", False):
             outputs = await self.isapi.get_io_outputs()
-            for out_id in outputs:
-                ctrl_id = f"relay_{out_id}"
-                self.mqtt.create_control(
-                    wb_dev_id,
-                    ctrl_id,
-                    f"Тревожный выход {out_id}",
-                    ctrl_type="switch",
-                    readonly=False,
-                    order=order,
-                    initial_value="0",
-                    on_command=lambda val, d=wb_dev_id, oid=out_id, cid=ctrl_id: asyncio.create_task(
-                        self._handle_io_write(d, oid, cid, val)
-                    ),
-                )
-                order += 1
+            if outputs is not None:
+                active_relays = {f"relay_{out_id}" for out_id in outputs}
+                self.mqtt.remove_controls_by_prefixes(wb_dev_id, ("relay_",), keep_ids=active_relays)
+                for out_id in outputs:
+                    ctrl_id = f"relay_{out_id}"
+                    self.mqtt.create_control(
+                        wb_dev_id,
+                        ctrl_id,
+                        f"Тревожный выход {out_id}",
+                        ctrl_type="switch",
+                        readonly=False,
+                        order=order,
+                        initial_value="0",
+                        on_command=lambda val, d=wb_dev_id, oid=out_id, cid=ctrl_id: asyncio.create_task(
+                            self._handle_io_write(d, oid, cid, val)
+                        ),
+                    )
+                    order += 1
         else:
-            self.mqtt.remove_control(wb_dev_id, "relay_1")
+            self.mqtt.remove_controls_by_prefixes(wb_dev_id, ("relay_",))
 
         if ctrls_cfg.get("ircut", False):
             self.mqtt.create_control(
@@ -291,9 +310,29 @@ class HikvisionDeviceWorker:
             self.mqtt.set_value(wb_dev_id, "ir_mode", mode)
 
     def _set_all_online(self, is_online: bool):
+        self._stream_online = is_online
         for ch_id, wb_dev_id in self.channel_devices.items():
             ch_ok = is_online and self.channel_online_state.get(ch_id, True)
             self.mqtt.set_value(wb_dev_id, "online", "1" if ch_ok else "0")
+
+    async def _nvr_channel_status_loop(self):
+        while True:
+            await asyncio.sleep(30)
+            try:
+                statuses = await self.isapi.get_nvr_channels_status()
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                log.debug("[%s] Не удалось обновить статусы каналов NVR: %s", self.cfg["id"], e)
+                continue
+
+            for ch_id, is_online in statuses.items():
+                wb_dev_id = self.channel_devices.get(ch_id)
+                if not wb_dev_id:
+                    continue
+                self.channel_online_state[ch_id] = is_online
+                visible_online = self._stream_online and is_online
+                self.mqtt.set_value(wb_dev_id, "online", "1" if visible_online else "0")
 
     async def _stream_loop(self):
         url = f"{self.isapi.base_url}/ISAPI/Event/notification/alertStream"

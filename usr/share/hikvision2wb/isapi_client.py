@@ -180,10 +180,10 @@ class IsapiClient:
         updated_xml = '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode")
         return await self.put_xml(path, updated_xml)
 
-    async def get_io_outputs(self) -> List[int]:
+    async def get_io_outputs(self) -> Optional[List[int]]:
         root = await self.get_xml("/ISAPI/System/IO/outputs")
         if root is None:
-            return []
+            return None
         ids = []
         for port in root.findall("IOOutputPort"):
             pid = port.findtext("id")

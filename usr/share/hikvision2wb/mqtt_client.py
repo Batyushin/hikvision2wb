@@ -2,7 +2,7 @@ import asyncio
 import json
 import logging
 import subprocess
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple
 import paho.mqtt.client as mqtt
 
 log = logging.getLogger("hikvision2wb.mqtt")
@@ -15,6 +15,8 @@ class WbMqttClient:
         self._client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="hikvision2wb")
         self._handlers: Dict[str, Callable[[str], None]] = {}
         self._loop: Optional[asyncio.AbstractEventLoop] = None
+        self._control_ids_cache: Optional[Dict[str, Set[str]]] = None
+        self._removed_controls: Set[Tuple[str, str]] = set()
 
         self._client.on_connect = self._on_connect
         self._client.on_message = self._on_message
@@ -54,6 +56,68 @@ class WbMqttClient:
         base = f"/devices/{dev_id}/controls/{ctrl_id}"
         for suffix in ("", "/meta", "/meta/type", "/meta/readonly", "/meta/order", "/on"):
             self._client.publish(f"{base}{suffix}", "", retain=True)
+
+        cmd_topic = f"{base}/on"
+        if self._handlers.pop(cmd_topic, None) is not None:
+            self._client.unsubscribe(cmd_topic)
+        self._removed_controls.add((dev_id, ctrl_id))
+        if self._control_ids_cache is not None:
+            self._control_ids_cache.get(dev_id, set()).discard(ctrl_id)
+
+    def remove_controls_by_prefixes(
+        self, dev_id: str, prefixes: Sequence[str], keep_ids: Optional[Set[str]] = None
+    ):
+        """Удаляет retained-контролы устройства, чьи ID начинаются с одного из prefixes."""
+        keep_ids = keep_ids or set()
+        for ctrl_id in self.list_control_ids(dev_id):
+            if ctrl_id in keep_ids:
+                continue
+            if any(ctrl_id.startswith(prefix) for prefix in prefixes):
+                self.remove_control(dev_id, ctrl_id)
+
+    def list_control_ids(self, dev_id: str) -> Set[str]:
+        """Возвращает ID контролов, опубликованных в MQTT для устройства."""
+        if self._control_ids_cache is None:
+            try:
+                res = subprocess.run(
+                    [
+                        "mosquitto_sub",
+                        "-h",
+                        self.host,
+                        "-p",
+                        str(self.port),
+                        "-t",
+                        "/devices/+/controls/+/meta",
+                        "-v",
+                        "--retained-only",
+                        "-W",
+                        "1",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                    check=False,
+                )
+            except Exception as e:
+                log.debug("Ошибка при чтении контролов MQTT: %s", e)
+                return set()
+
+            if res.returncode != 0 and not res.stdout:
+                log.debug("Не удалось прочитать retained-контролы MQTT: %s", res.stderr.strip())
+                return set()
+
+            cache: Dict[str, Set[str]] = {}
+            for line in res.stdout.splitlines():
+                topic, _, _payload = line.partition(" ")
+                parts = topic.split("/")
+                if len(parts) != 6 or parts[1] != "devices" or parts[3] != "controls" or parts[5] != "meta":
+                    continue
+                cached_dev_id, ctrl_id = parts[2], parts[4]
+                if (cached_dev_id, ctrl_id) not in self._removed_controls:
+                    cache.setdefault(cached_dev_id, set()).add(ctrl_id)
+            self._control_ids_cache = cache
+
+        return set(self._control_ids_cache.get(dev_id, set()))
 
     def purge_stale_devices(self, active_dev_ids: List[str]):
         """Удаляет все retained-топики устройств драйвера hikvision2wb, которых больше нет в active_dev_ids."""
@@ -115,6 +179,10 @@ class WbMqttClient:
 
         if initial_value is not None:
             self._client.publish(base, str(initial_value), retain=True)
+
+        self._removed_controls.discard((dev_id, ctrl_id))
+        if self._control_ids_cache is not None:
+            self._control_ids_cache.setdefault(dev_id, set()).add(ctrl_id)
 
         if not readonly and on_command is not None:
             cmd_topic = f"{base}/on"
