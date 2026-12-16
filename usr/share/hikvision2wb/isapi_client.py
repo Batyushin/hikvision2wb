@@ -1,7 +1,7 @@
 import logging
 import re
 import xml.etree.ElementTree as ET
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 import httpx
 
 log = logging.getLogger("hikvision2wb.isapi")
@@ -248,15 +248,46 @@ class IsapiClient:
         )
         return await self.put_xml(f"/ISAPI/Image/channels/{channel}/ircutFilter", xml_body)
 
-    async def goto_ptz_preset(self, channel: int, preset_id: int) -> bool:
+    async def goto_ptz_preset(self, channel: int, preset_id: int) -> Tuple[bool, str]:
         if channel < 1 or preset_id < 1:
-            return False
+            return False, "Некорректный канал или номер пресета"
         path = f"/ISAPI/PTZCtrl/channels/{channel}/presets/{preset_id}/goto"
         try:
-            resp = await self._client.put(f"{self.base_url}{path}")
-            if 200 <= resp.status_code < 300:
-                return True
-            log.warning("PUT %s -> HTTP %s: %s", path, resp.status_code, resp.text[:200])
+            # Hikvision's PTZ goto endpoint, as used by Node-RED, is an empty-body PUT.
+            resp = await self._client.put(f"{self.base_url}{path}", content=b"")
+            detail = f"HTTP {resp.status_code}"
+            if not 200 <= resp.status_code < 300:
+                response_text = " ".join(resp.text.split())[:200]
+                if response_text:
+                    detail = f"{detail}: {response_text}"
+                log.warning("PUT %s -> %s", path, detail)
+                return False, detail
+
+            # Some Hikvision firmwares return an ISAPI error inside a 2xx response.
+            try:
+                root = strip_ns(resp.content)
+            except ET.ParseError:
+                root = None
+            if root is not None and root.tag == "ResponseStatus":
+                status_code = (root.findtext("statusCode") or "").strip()
+                status_string = (root.findtext("statusString") or "").strip()
+                sub_status = (root.findtext("subStatusCode") or "").strip()
+                parts = [
+                    part
+                    for part in (status_string, sub_status, f"код {status_code}" if status_code else "")
+                    if part
+                ]
+                if parts:
+                    detail = f"{detail}: {' / '.join(parts)}"
+                failed_status = (status_code and status_code != "1") or (
+                    sub_status and sub_status.lower() not in ("ok", "success")
+                )
+                if failed_status:
+                    log.warning("PUT %s -> ISAPI %s", path, detail)
+                    return False, detail
+
+            log.info("PUT %s -> %s", path, detail)
+            return True, detail
         except Exception as e:
             log.error("PUT %s error: %s", path, e)
-        return False
+            return False, str(e)

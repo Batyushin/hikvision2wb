@@ -381,14 +381,22 @@ class HikvisionDeviceWorker:
             return
 
         self.mqtt.set_value(wb_dev_id, "ptz_status", f"Отправка пресета {preset_id}…")
-        ok = await self.isapi.goto_ptz_preset(channel, preset_id)
+        ok, response_detail = await self.isapi.goto_ptz_preset(channel, preset_id)
         self.mqtt.set_value(wb_dev_id, "ptz_preset", "0")
         if ok:
-            self.mqtt.set_value(wb_dev_id, "ptz_status", f"Команда принята: пресет {preset_id}")
-            log.info("[%s] PTZ: команда перехода к пресету %s принята", wb_dev_id, preset_id)
+            self.mqtt.set_value(
+                wb_dev_id,
+                "ptz_status",
+                f"Канал {channel}, пресет {preset_id}: запрос принят ({response_detail})",
+            )
+            log.info("[%s] PTZ: канал %s, пресет %s: %s", wb_dev_id, channel, preset_id, response_detail)
         else:
-            self.mqtt.set_value(wb_dev_id, "ptz_status", f"Камера отклонила пресет {preset_id}")
-            log.warning("[%s] PTZ: камера отклонила команду пресета %s", wb_dev_id, preset_id)
+            self.mqtt.set_value(
+                wb_dev_id,
+                "ptz_status",
+                f"Канал {channel}, пресет {preset_id}: ошибка ({response_detail})",
+            )
+            log.warning("[%s] PTZ: канал %s, пресет %s: %s", wb_dev_id, channel, preset_id, response_detail)
 
     async def _initialize_anpr_poll(self, channel: int):
         records = await self.isapi.get_anpr_plates(channel, ANPR_INITIAL_PIC_NAME)
