@@ -13,8 +13,7 @@ SCHEMA_PATHS = [
 
 def build_schema(discovered_nvrs: Dict[str, List[dict]] = None) -> dict:
     """
-    Статическая JSON-схема для wb-mqtt-confed с компактными вкладками CH1..CHN
-    и индивидуальными настройками для каждой камеры/канала.
+    Статическая JSON-схема для wb-mqtt-confed с автонумерацией NVR и одиночных камер.
     """
     return {
         "type": "object",
@@ -34,7 +33,7 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]] = None) -> dict:
                 "items": {
                     "type": "object",
                     "title": "Регистратор",
-                    "headerTemplate": "{{ i1 }}. {{ self.title }} ({{ self.id }})",
+                    "headerTemplate": "{{ self.title }} ({{ self.id }})",
                     "options": {"layout": "grid", "disable_properties": True},
                     "properties": {
                         "enabled": {
@@ -47,7 +46,7 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]] = None) -> dict:
                         "id": {
                             "type": "string",
                             "title": "Системный ID (латиницей)",
-                            "default": "nvr",
+                            "default": "nvr_1",
                             "pattern": "^[a-zA-Z0-9_]+$",
                             "propertyOrder": 2,
                             "options": {"grid_columns": 4},
@@ -55,7 +54,7 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]] = None) -> dict:
                         "title": {
                             "type": "string",
                             "title": "Название регистратора",
-                            "default": "Регистратор",
+                            "default": "Регистратор 1",
                             "propertyOrder": 3,
                             "options": {"grid_columns": 5},
                         },
@@ -172,13 +171,13 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]] = None) -> dict:
             "cameras": {
                 "type": "array",
                 "title": "2. Одиночные IP-камеры",
-                "description": "Подключение отдельных камер напрямую (без регистратора). Позволяет также управлять реле камеры и ИК-подсветкой.",
+                "description": "Подключение отдельных камер напрямую (без регистратора). При добавлении новой камеры ID и имя нумеруются автоматически (cam_1 / Камера 1, cam_2 / Камера 2...).",
                 "format": "tabs",
                 "propertyOrder": 2,
                 "items": {
                     "type": "object",
                     "title": "Камера",
-                    "headerTemplate": "{{ i1 }}. {{ self.title }} ({{ self.id }})",
+                    "headerTemplate": "{{ self.title }} ({{ self.id }})",
                     "options": {"layout": "grid", "disable_properties": True},
                     "properties": {
                         "enabled": {
@@ -199,7 +198,7 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]] = None) -> dict:
                         "title": {
                             "type": "string",
                             "title": "Название в интерфейсе WB",
-                            "default": "Камера",
+                            "default": "Камера 1",
                             "propertyOrder": 3,
                             "options": {"grid_columns": 5},
                         },

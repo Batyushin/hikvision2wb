@@ -24,6 +24,30 @@ def save_config(cfg: dict):
         json.dump(cfg, f, ensure_ascii=False, indent=4)
 
 
+def auto_number_duplicates(items: list, default_id_prefix: str, default_title_prefix: str) -> bool:
+    """
+    Если пользователь нажал '+ Камера' несколько раз и остались дефолтные cam_1 / Камера 1,
+    автоматически присваивает им уникальные номера cam_2 / Камера 2, cam_3 / Камера 3 и т.д.
+    """
+    modified = False
+    used_ids = set()
+    for idx, item in enumerate(items, start=1):
+        cur_id = (item.get("id") or "").strip()
+        cur_title = (item.get("title") or "").strip()
+
+        if not cur_id or cur_id in used_ids:
+            new_idx = idx
+            while f"{default_id_prefix}_{new_idx}" in used_ids:
+                new_idx += 1
+            item["id"] = f"{default_id_prefix}_{new_idx}"
+            if cur_title in ("", "Камера", "Камера 1", "Регистратор", "Регистратор 1"):
+                item["title"] = f"{default_title_prefix} {new_idx}"
+            modified = True
+
+        used_ids.add(item["id"])
+    return modified
+
+
 async def main():
     cfg = load_config()
     level = logging.DEBUG if cfg.get("debug") else logging.INFO
@@ -43,6 +67,11 @@ async def main():
     workers = []
     active_wb_devices = []
     cfg_modified = False
+
+    if auto_number_duplicates(cfg.get("nvrs", []), "nvr", "Регистратор"):
+        cfg_modified = True
+    if auto_number_duplicates(cfg.get("cameras", []), "cam", "Камера"):
+        cfg_modified = True
 
     # 1. Инициализируем регистраторы NVR
     for nvr_cfg in cfg.get("nvrs", []):
