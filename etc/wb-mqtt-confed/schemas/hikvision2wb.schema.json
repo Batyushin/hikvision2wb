@@ -93,14 +93,11 @@
       "options": {
         "disable_properties": true
       },
-      "required": [
-        "_hint"
-      ],
       "properties": {
         "_hint": {
           "type": "string",
           "title": "Каналы ещё не загружены",
-          "default": "1) Добавьте регистратор на вкладке «1. Регистраторы (NVR)» и нажмите «Записать». 2) Подождите 3 секунды и обновите страницу браузера (F5 / Cmd+R).",
+          "default": "1) Добавьте регистратор в разделе «1. Регистраторы (NVR)» и нажмите «Записать». 2) Подождите 3 секунды и обновите страницу браузера (F5 / Cmd+R).",
           "options": {
             "inputAttributes": {
               "readonly": true
@@ -185,13 +182,6 @@
             "options": {
               "disable_properties": true
             },
-            "required": [
-              "analytics",
-              "osd_1",
-              "osd_2",
-              "io",
-              "ircut"
-            ],
             "properties": {
               "analytics": {
                 "type": "boolean",

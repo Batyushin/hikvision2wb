@@ -20,6 +20,11 @@ def load_config() -> dict:
         return json.load(f)
 
 
+def save_config(cfg: dict):
+    with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, ensure_ascii=False, indent=4)
+
+
 async def main():
     cfg = load_config()
     level = logging.DEBUG if cfg.get("debug") else logging.INFO
@@ -36,7 +41,8 @@ async def main():
 
     workers = []
     discovered_nvrs = {}
-    nvr_channels_all = cfg.get("nvr_channels", {})
+    nvr_channels_all = cfg.setdefault("nvr_channels", {})
+    cfg_modified = False
 
     # 1. Инициализируем регистраторы NVR
     for nvr_cfg in cfg.get("nvrs", []):
@@ -49,6 +55,18 @@ async def main():
         channels = await worker.discover_and_setup()
         if channels:
             discovered_nvrs[nvr_id] = channels
+            nvr_sect = nvr_channels_all.setdefault(nvr_id, {})
+            for ch in channels:
+                ch_key = f"ch_{ch['id']}"
+                if ch_key not in nvr_sect:
+                    nvr_sect[ch_key] = {
+                        "enabled": bool(ch.get("online", True)),
+                        "custom_title": "",
+                        "ctrl_analytics": True,
+                        "ctrl_osd_1": True,
+                        "ctrl_osd_2": False,
+                    }
+                    cfg_modified = True
         workers.append(worker)
 
     # 2. Инициализируем одиночные камеры
@@ -60,6 +78,10 @@ async def main():
         worker = HikvisionDeviceWorker(cam_cfg, mqtt_client)
         await worker.discover_and_setup()
         workers.append(worker)
+
+    if cfg_modified:
+        save_config(cfg)
+        log.info("Конфигурация %s дополнена найденными каналами NVR", CONFIG_PATH)
 
     # 3. Обновляем JSON-схему веб-интерфейса WB, если список каналов NVR изменился
     if write_schema_file(discovered_nvrs):
