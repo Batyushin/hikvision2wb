@@ -28,21 +28,17 @@ class HikvisionDeviceWorker:
             use_https=cfg.get("use_https", False),
         )
         self.mode = cfg.get("mode", "camera")
-        self.hold_time = int(cfg.get("hold_time", 5))
+        self.default_hold_time = int(cfg.get("hold_time", 5))
 
         self.channel_devices: Dict[int, str] = {}
         self.channel_online_state: Dict[int, bool] = {}
         self.channel_analytics_enabled: Dict[int, bool] = {}
+        self.channel_hold_times: Dict[int, int] = {}
 
         self.created_controls: Set[Tuple[str, str]] = set()
         self.reset_tasks: Dict[Tuple[str, str], asyncio.Task] = {}
 
     async def discover_and_setup(self) -> List[dict]:
-        """
-        Опрашивает устройство, при необходимости заполняет список channels в конфиге NVR
-        и создаёт включённые карточки в Wiren Board.
-        Возвращает актуальный список каналов для записи в конфиг (если он был пустым).
-        """
         base_id = f"hik_{sanitize_id(self.cfg['id'])}"
         base_title = self.cfg.get("title") or self.cfg["id"]
 
@@ -54,7 +50,6 @@ class HikvisionDeviceWorker:
             updated_config_list = []
 
             if not configured_list:
-                # Первый запуск NVR — формируем готовую таблицу каналов из ответа регистратора
                 if not live_channels:
                     live_channels = [{"id": 1, "name": "Channel_1", "model": "", "online": True}]
                 for ch in live_channels:
@@ -64,6 +59,7 @@ class HikvisionDeviceWorker:
                         "channel": cid,
                         "enabled": bool(ch.get("online", True)),
                         "name": f"{ch['name']}{model_suffix}",
+                        "hold_time": self.default_hold_time,
                         "ctrl_analytics": True,
                         "ctrl_osd_1": True,
                         "ctrl_osd_2": False,
@@ -78,7 +74,7 @@ class HikvisionDeviceWorker:
 
                 wb_dev_id = f"{base_id}_ch{ch_id}"
                 if not is_enabled:
-                    log.info("[%s] Канал %s (%s) отключён в таблице — пропускаем", base_id, ch_id, raw_name)
+                    log.info("[%s] Канал %s (%s) отключён — пропускаем", base_id, ch_id, raw_name)
                     continue
 
                 wb_title = f"{base_title}: {raw_name} (CH{ch_id})"
@@ -87,6 +83,7 @@ class HikvisionDeviceWorker:
 
                 self.channel_devices[ch_id] = wb_dev_id
                 self.channel_online_state[ch_id] = ch_online
+                self.channel_hold_times[ch_id] = int(item.get("hold_time", self.default_hold_time))
 
                 ctrls_cfg = {
                     "analytics": item.get("ctrl_analytics", True),
@@ -111,6 +108,7 @@ class HikvisionDeviceWorker:
             ch_id = int(self.cfg.get("channel", 1))
             self.channel_devices[ch_id] = base_id
             self.channel_online_state[ch_id] = True
+            self.channel_hold_times[ch_id] = self.default_hold_time
 
             raw_ctrls = self.cfg.get("controls", {})
             ctrls_cfg = {
@@ -227,7 +225,7 @@ class HikvisionDeviceWorker:
             self.mqtt.create_control(wb_dev_id, ctrl_id, title, "switch", readonly=True, order=order, initial_value="0")
             self.created_controls.add(key)
 
-    def _trigger_sensor(self, wb_dev_id: str, ctrl_id: str, title: str):
+    def _trigger_sensor(self, wb_dev_id: str, ctrl_id: str, title: str, hold_sec: int):
         self._ensure_sensor(wb_dev_id, ctrl_id, title)
         self.mqtt.set_value(wb_dev_id, ctrl_id, "1")
 
@@ -236,11 +234,11 @@ class HikvisionDeviceWorker:
         if old_task and not old_task.done():
             old_task.cancel()
 
-        self.reset_tasks[key] = asyncio.create_task(self._auto_reset(wb_dev_id, ctrl_id))
+        self.reset_tasks[key] = asyncio.create_task(self._auto_reset(wb_dev_id, ctrl_id, hold_sec))
 
-    async def _auto_reset(self, wb_dev_id: str, ctrl_id: str):
+    async def _auto_reset(self, wb_dev_id: str, ctrl_id: str, hold_sec: int):
         try:
-            await asyncio.sleep(self.hold_time)
+            await asyncio.sleep(hold_sec)
             self.mqtt.set_value(wb_dev_id, ctrl_id, "0")
         except asyncio.CancelledError:
             pass
@@ -334,47 +332,48 @@ class HikvisionDeviceWorker:
         if not wb_dev_id:
             return
 
+        hold_sec = self.channel_hold_times.get(ch_id, self.default_hold_time)
         reg_id = root.findtext(".//regionID") or "1"
         targets = {t.text.lower() for t in root.findall(".//targetType") if t.text}
 
         if ev_type == "VMD":
-            self._trigger_sensor(wb_dev_id, "motion", "Движение (VMD)")
+            self._trigger_sensor(wb_dev_id, "motion", "Движение (VMD)", hold_sec)
             if "human" in targets:
-                self._trigger_sensor(wb_dev_id, "motion_human", "Движение: Человек")
+                self._trigger_sensor(wb_dev_id, "motion_human", "Движение: Человек", hold_sec)
             if "vehicle" in targets:
-                self._trigger_sensor(wb_dev_id, "motion_vehicle", "Движение: Автомобиль")
+                self._trigger_sensor(wb_dev_id, "motion_vehicle", "Движение: Автомобиль", hold_sec)
 
         elif ev_type == "linedetection":
-            self._trigger_sensor(wb_dev_id, f"line_{reg_id}", f"Пересечение линии {reg_id}")
+            self._trigger_sensor(wb_dev_id, f"line_{reg_id}", f"Пересечение линии {reg_id}", hold_sec)
             if "human" in targets:
-                self._trigger_sensor(wb_dev_id, f"line_{reg_id}_human", f"Линия {reg_id}: Человек")
+                self._trigger_sensor(wb_dev_id, f"line_{reg_id}_human", f"Линия {reg_id}: Человек", hold_sec)
             if "vehicle" in targets:
-                self._trigger_sensor(wb_dev_id, f"line_{reg_id}_vehicle", f"Линия {reg_id}: Автомобиль")
+                self._trigger_sensor(wb_dev_id, f"line_{reg_id}_vehicle", f"Линия {reg_id}: Автомобиль", hold_sec)
 
         elif ev_type == "fielddetection":
-            self._trigger_sensor(wb_dev_id, f"zone_{reg_id}", f"Вторжение в зону {reg_id}")
+            self._trigger_sensor(wb_dev_id, f"zone_{reg_id}", f"Вторжение в зону {reg_id}", hold_sec)
             if "human" in targets:
-                self._trigger_sensor(wb_dev_id, f"zone_{reg_id}_human", f"Зона {reg_id}: Человек")
+                self._trigger_sensor(wb_dev_id, f"zone_{reg_id}_human", f"Зона {reg_id}: Человек", hold_sec)
             if "vehicle" in targets:
-                self._trigger_sensor(wb_dev_id, f"zone_{reg_id}_vehicle", f"Зона {reg_id}: Автомобиль")
+                self._trigger_sensor(wb_dev_id, f"zone_{reg_id}_vehicle", f"Зона {reg_id}: Автомобиль", hold_sec)
 
         elif ev_type == "regionEntrance":
-            self._trigger_sensor(wb_dev_id, f"region_in_{reg_id}", f"Вход в регион {reg_id}")
+            self._trigger_sensor(wb_dev_id, f"region_in_{reg_id}", f"Вход в регион {reg_id}", hold_sec)
             if "human" in targets:
-                self._trigger_sensor(wb_dev_id, f"region_in_{reg_id}_human", f"Вход в регион {reg_id}: Человек")
+                self._trigger_sensor(wb_dev_id, f"region_in_{reg_id}_human", f"Вход в регион {reg_id}: Человек", hold_sec)
             if "vehicle" in targets:
-                self._trigger_sensor(wb_dev_id, f"region_in_{reg_id}_vehicle", f"Вход в регион {reg_id}: Автомобиль")
+                self._trigger_sensor(wb_dev_id, f"region_in_{reg_id}_vehicle", f"Вход в регион {reg_id}: Автомобиль", hold_sec)
 
         elif ev_type == "regionExiting":
-            self._trigger_sensor(wb_dev_id, f"region_out_{reg_id}", f"Выход из региона {reg_id}")
+            self._trigger_sensor(wb_dev_id, f"region_out_{reg_id}", f"Выход из региона {reg_id}", hold_sec)
             if "human" in targets:
-                self._trigger_sensor(wb_dev_id, f"region_out_{reg_id}_human", f"Выход из региона {reg_id}: Человек")
+                self._trigger_sensor(wb_dev_id, f"region_out_{reg_id}_human", f"Выход из региона {reg_id}: Человек", hold_sec)
             if "vehicle" in targets:
-                self._trigger_sensor(wb_dev_id, f"region_out_{reg_id}_vehicle", f"Выход из региона {reg_id}: Автомобиль")
+                self._trigger_sensor(wb_dev_id, f"region_out_{reg_id}_vehicle", f"Выход из региона {reg_id}: Автомобиль", hold_sec)
 
         elif ev_type == "tamperdetection":
-            self._trigger_sensor(wb_dev_id, "tamper", "Саботаж / Закрытие объектива")
+            self._trigger_sensor(wb_dev_id, "tamper", "Саботаж / Закрытие объектива", hold_sec)
 
         elif ev_type == "IO":
             io_port = root.findtext("inputIOPortID") or "1"
-            self._trigger_sensor(wb_dev_id, f"alarm_in_{io_port}", f"Тревожный вход {io_port}")
+            self._trigger_sensor(wb_dev_id, f"alarm_in_{io_port}", f"Тревожный вход {io_port}", hold_sec)
