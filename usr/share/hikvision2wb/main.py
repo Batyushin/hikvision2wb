@@ -41,18 +41,27 @@ async def main():
 
     workers = []
     discovered_nvrs = {}
+    active_wb_devices = []
     nvr_channels_all = cfg.setdefault("nvr_channels", {})
     cfg_modified = False
 
+    configured_nvr_ids = set()
+
     # 1. Инициализируем регистраторы NVR
     for nvr_cfg in cfg.get("nvrs", []):
+        nvr_id = sanitize_id(nvr_cfg.get("id", ""))
+        if nvr_id:
+            configured_nvr_ids.add(nvr_id)
+
         if not nvr_cfg.get("enabled", True):
             continue
+
         nvr_cfg = dict(nvr_cfg)
         nvr_cfg["mode"] = "nvr"
-        nvr_id = sanitize_id(nvr_cfg["id"])
         worker = HikvisionDeviceWorker(nvr_cfg, mqtt_client, nvr_channels_cfg=nvr_channels_all.get(nvr_id, {}))
         channels = await worker.discover_and_setup()
+        active_wb_devices.extend(worker.channel_devices.values())
+
         if channels:
             discovered_nvrs[nvr_id] = channels
             nvr_sect = nvr_channels_all.setdefault(nvr_id, {})
@@ -69,6 +78,12 @@ async def main():
                     cfg_modified = True
         workers.append(worker)
 
+    # Удаляем из конфига секции nvr_channels от удалённых регистраторов
+    for stale_nvr_id in list(nvr_channels_all.keys()):
+        if stale_nvr_id not in configured_nvr_ids:
+            del nvr_channels_all[stale_nvr_id]
+            cfg_modified = True
+
     # 2. Инициализируем одиночные камеры
     for cam_cfg in cfg.get("cameras", []):
         if not cam_cfg.get("enabled", True):
@@ -77,13 +92,17 @@ async def main():
         cam_cfg["mode"] = "camera"
         worker = HikvisionDeviceWorker(cam_cfg, mqtt_client)
         await worker.discover_and_setup()
+        active_wb_devices.extend(worker.channel_devices.values())
         workers.append(worker)
+
+    # 3. Удаляем из MQTT карточки отключённых или удалённых регистраторов и камер
+    mqtt_client.purge_stale_devices(active_wb_devices)
 
     if cfg_modified:
         save_config(cfg)
-        log.info("Конфигурация %s дополнена найденными каналами NVR", CONFIG_PATH)
+        log.info("Конфигурация %s обновлена", CONFIG_PATH)
 
-    # 3. Обновляем JSON-схему веб-интерфейса WB, если список каналов NVR изменился
+    # 4. Обновляем JSON-схему веб-интерфейса WB, если список каналов NVR изменился
     if write_schema_file(discovered_nvrs):
         try:
             subprocess.run(["systemctl", "restart", "wb-mqtt-confed"], check=False)

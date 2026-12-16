@@ -1,7 +1,8 @@
 import asyncio
 import json
 import logging
-from typing import Callable, Dict, Optional
+import subprocess
+from typing import Callable, Dict, List, Optional
 import paho.mqtt.client as mqtt
 
 log = logging.getLogger("hikvision2wb.mqtt")
@@ -54,12 +55,40 @@ class WbMqttClient:
         for suffix in ("", "/meta", "/meta/type", "/meta/readonly", "/meta/order", "/on"):
             self._client.publish(f"{base}{suffix}", "", retain=True)
 
-    def remove_device(self, dev_id: str, known_controls: list):
-        for ctrl_id in known_controls:
-            self.remove_control(dev_id, ctrl_id)
-        base = f"/devices/{dev_id}"
-        for suffix in ("", "/meta", "/meta/name", "/meta/driver"):
-            self._client.publish(f"{base}{suffix}", "", retain=True)
+    def purge_stale_devices(self, active_dev_ids: List[str]):
+        """Удаляет все retained-топики устройств драйвера hikvision2wb, которых больше нет в active_dev_ids."""
+        try:
+            res = subprocess.run(
+                ["mosquitto_sub", "-h", self.host, "-p", str(self.port), "-t", "/devices/+/meta/driver", "-v", "--retained-only", "-W", "1"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            stale_devs = []
+            for line in res.stdout.splitlines():
+                parts = line.strip().split(" ", 1)
+                if len(parts) == 2 and parts[1] == "hikvision2wb":
+                    # topic: /devices/<dev_id>/meta/driver
+                    topic_parts = parts[0].split("/")
+                    if len(topic_parts) >= 3:
+                        dev_id = topic_parts[2]
+                        if dev_id not in active_dev_ids:
+                            stale_devs.append(dev_id)
+
+            for dev_id in stale_devs:
+                log.info("Удаление устаревшего устройства из MQTT: %s", dev_id)
+                t_res = subprocess.run(
+                    ["mosquitto_sub", "-h", self.host, "-p", str(self.port), "-t", f"/devices/{dev_id}/#", "-v", "--retained-only", "-W", "1"],
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                )
+                for t_line in t_res.stdout.splitlines():
+                    topic = t_line.split(" ", 1)[0].strip()
+                    if topic:
+                        self._client.publish(topic, "", retain=True)
+        except Exception as e:
+            log.debug("Ошибка при очистке устаревших устройств MQTT: %s", e)
 
     def create_control(
         self,
