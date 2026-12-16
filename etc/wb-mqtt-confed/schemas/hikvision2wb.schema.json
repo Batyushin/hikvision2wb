@@ -187,7 +187,7 @@
                   "default": true,
                   "propertyOrder": 8,
                   "options": {
-                    "grid_columns": 6
+                    "grid_columns": 4
                   }
                 },
                 "ctrl_osd_2": {
@@ -196,7 +196,7 @@
                   "default": false,
                   "propertyOrder": 9,
                   "options": {
-                    "grid_columns": 6
+                    "grid_columns": 4
                   }
                 }
               },
