@@ -22,7 +22,7 @@
       "items": {
         "type": "object",
         "title": "Устройство",
-        "headerTemplate": "{{ self.title || self.id || 'Новое устройство' }}",
+        "headerTemplate": "{{ i1 }}. {{ self.title }} ({{ self.id }})",
         "properties": {
           "enabled": {
             "type": "boolean",

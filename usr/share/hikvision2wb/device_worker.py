@@ -32,6 +32,7 @@ class HikvisionDeviceWorker:
         self.features = cfg.get("features", {})
 
         self.channel_devices: Dict[int, str] = {}
+        self.channel_online_state: Dict[int, bool] = {}
         self.created_controls: Set[Tuple[str, str]] = set()
         self.reset_tasks: Dict[Tuple[str, str], asyncio.Task] = {}
 
@@ -52,23 +53,31 @@ class HikvisionDeviceWorker:
             channels = await self.isapi.get_nvr_channels()
             if not channels:
                 log.warning("[%s] Не удалось получить каналы NVR, пробуем канал 1", base_id)
-                channels = [{"id": 1, "name": "Channel 1", "model": ""}]
+                channels = [{"id": 1, "name": "Channel_1", "model": "", "online": True}]
 
             for ch in channels:
-                ch_id = ch["id"]
-                ch_slug = sanitize_id(ch["name"])
+                ch_id = int(ch["id"])
+                ch_slug = sanitize_id(str(ch["name"]))
                 wb_dev_id = f"{base_id}_ch{ch_id}_{ch_slug}"
                 wb_title = f"{base_title}: {ch['name']} (CH{ch_id})"
                 self.channel_devices[ch_id] = wb_dev_id
-                await self._init_wb_unit(wb_dev_id, wb_title, channel=ch_id, is_nvr_channel=True)
+                self.channel_online_state[ch_id] = bool(ch.get("online", True))
+                await self._init_wb_unit(
+                    wb_dev_id, wb_title, channel=ch_id, is_nvr_channel=True, initial_online=self.channel_online_state[ch_id]
+                )
         else:
             ch_id = int(self.cfg.get("channel", 1))
             self.channel_devices[ch_id] = base_id
-            await self._init_wb_unit(base_id, base_title, channel=ch_id, is_nvr_channel=False)
+            self.channel_online_state[ch_id] = True
+            await self._init_wb_unit(base_id, base_title, channel=ch_id, is_nvr_channel=False, initial_online=True)
 
-    async def _init_wb_unit(self, wb_dev_id: str, wb_title: str, channel: int, is_nvr_channel: bool):
+    async def _init_wb_unit(
+        self, wb_dev_id: str, wb_title: str, channel: int, is_nvr_channel: bool, initial_online: bool = False
+    ):
         self.mqtt.create_device(wb_dev_id, wb_title)
-        self.mqtt.create_control(wb_dev_id, "online", "Связь", "switch", readonly=True, order=1, initial_value="0")
+        self.mqtt.create_control(
+            wb_dev_id, "online", "Связь", "switch", readonly=True, order=1, initial_value="1" if initial_online else "0"
+        )
 
         order = 10
         if self.features.get("analytics", True):
@@ -169,9 +178,9 @@ class HikvisionDeviceWorker:
             self.mqtt.set_value(wb_dev_id, "ir_mode", mode)
 
     def _set_all_online(self, is_online: bool):
-        val = "1" if is_online else "0"
-        for wb_dev_id in self.channel_devices.values():
-            self.mqtt.set_value(wb_dev_id, "online", val)
+        for ch_id, wb_dev_id in self.channel_devices.items():
+            ch_ok = is_online and self.channel_online_state.get(ch_id, True)
+            self.mqtt.set_value(wb_dev_id, "online", "1" if ch_ok else "0")
 
     async def _stream_loop(self):
         url = f"{self.isapi.base_url}/ISAPI/Event/notification/alertStream"
@@ -262,6 +271,20 @@ class HikvisionDeviceWorker:
                 self._trigger_sensor(wb_dev_id, f"zone_{reg_id}_human", f"Зона {reg_id}: Человек")
             if "vehicle" in targets:
                 self._trigger_sensor(wb_dev_id, f"zone_{reg_id}_vehicle", f"Зона {reg_id}: Автомобиль")
+
+        elif ev_type == "regionEntrance":
+            self._trigger_sensor(wb_dev_id, f"region_in_{reg_id}", f"Вход в регион {reg_id}")
+            if "human" in targets:
+                self._trigger_sensor(wb_dev_id, f"region_in_{reg_id}_human", f"Вход в регион {reg_id}: Человек")
+            if "vehicle" in targets:
+                self._trigger_sensor(wb_dev_id, f"region_in_{reg_id}_vehicle", f"Вход в регион {reg_id}: Автомобиль")
+
+        elif ev_type == "regionExiting":
+            self._trigger_sensor(wb_dev_id, f"region_out_{reg_id}", f"Выход из региона {reg_id}")
+            if "human" in targets:
+                self._trigger_sensor(wb_dev_id, f"region_out_{reg_id}_human", f"Выход из региона {reg_id}: Человек")
+            if "vehicle" in targets:
+                self._trigger_sensor(wb_dev_id, f"region_out_{reg_id}_vehicle", f"Выход из региона {reg_id}: Автомобиль")
 
         elif ev_type == "tamperdetection":
             self._trigger_sensor(wb_dev_id, "tamper", "Саботаж / Закрытие объектива")

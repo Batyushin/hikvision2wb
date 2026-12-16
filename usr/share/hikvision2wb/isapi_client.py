@@ -68,24 +68,52 @@ class IsapiClient:
             "firmware": root.findtext("firmwareVersion", default=""),
             "serial": root.findtext("serialNumber", default=""),
             "type": root.findtext("deviceType", default="IPCamera"),
+            "ip_channels": root.findtext("ipChannelNum", default="0"),
+            "analog_channels": root.findtext("analogChannelNum", default="0"),
         }
 
-    async def get_nvr_channels(self) -> List[Dict[str, str]]:
-        root = await self.get_xml("/ISAPI/ContentMgmt/InputProxy/channels")
+    async def get_nvr_channels_status(self) -> Dict[int, bool]:
+        root = await self.get_xml("/ISAPI/ContentMgmt/InputProxy/channels/status")
         if root is None:
-            return []
+            return {}
+        statuses: Dict[int, bool] = {}
+        for item in root.findall("InputProxyChannelStatus"):
+            ch_id = item.findtext("id")
+            if ch_id and ch_id.isdigit():
+                statuses[int(ch_id)] = item.findtext("online", default="false").lower() == "true"
+        return statuses
+
+    async def get_nvr_channels(self) -> List[Dict[str, object]]:
+        info = await self.get_device_info()
+        try:
+            total_ip = int(info.get("ip_channels", 0))
+        except ValueError:
+            total_ip = 0
+
+        root = await self.get_xml("/ISAPI/ContentMgmt/InputProxy/channels")
+        statuses = await self.get_nvr_channels_status()
+
+        configured: Dict[int, Dict[str, str]] = {}
+        if root is not None:
+            for ch in root.findall("InputProxyChannel"):
+                ch_id_str = ch.findtext("id")
+                if not ch_id_str or not ch_id_str.isdigit():
+                    continue
+                cid = int(ch_id_str)
+                ch_name = (ch.findtext("name") or "").strip() or f"Channel_{cid}"
+                src = ch.find("sourceInputPortDescriptor")
+                model = src.findtext("model", default="") if src is not None else ""
+                configured[cid] = {"name": ch_name, "model": model}
+
+        max_ch = max([total_ip] + list(configured.keys()) + [1])
         channels = []
-        for ch in root.findall("InputProxyChannel"):
-            ch_id = ch.findtext("id")
-            if not ch_id:
-                continue
-            ch_name = (ch.findtext("name") or "").strip() or f"Channel_{ch_id}"
-            src = ch.find("sourceInputPortDescriptor")
-            model = src.findtext("model", default="") if src is not None else ""
+        for cid in range(1, max_ch + 1):
+            meta = configured.get(cid, {})
             channels.append({
-                "id": int(ch_id),
-                "name": ch_name,
-                "model": model,
+                "id": cid,
+                "name": meta.get("name") or f"Channel_{cid}",
+                "model": meta.get("model", ""),
+                "online": statuses.get(cid, cid in configured),
             })
         return channels
 
