@@ -90,6 +90,12 @@
       "title": "2. Настройка каналов NVR",
       "description": "Выберите галочками, какие камеры регистратора и какие элементы управления отображать в Wiren Board. Например, для камер Ezviz отключите OSD-строки.",
       "propertyOrder": 2,
+      "options": {
+        "disable_properties": true
+      },
+      "required": [
+        "_hint"
+      ],
       "properties": {
         "_hint": {
           "type": "string",
@@ -176,6 +182,16 @@
             "type": "object",
             "title": "Какие элементы показывать в Wiren Board",
             "propertyOrder": 10,
+            "options": {
+              "disable_properties": true
+            },
+            "required": [
+              "analytics",
+              "osd_1",
+              "osd_2",
+              "io",
+              "ircut"
+            ],
             "properties": {
               "analytics": {
                 "type": "boolean",

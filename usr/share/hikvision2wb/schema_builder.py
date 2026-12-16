@@ -31,7 +31,11 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]]) -> dict:
                 "type": "object",
                 "title": ch_title,
                 "propertyOrder": int(cid),
-                "options": {"collapsed": not ch.get("online", True)},
+                "options": {
+                    "collapsed": not ch.get("online", True),
+                    "disable_properties": True,
+                },
+                "required": ["enabled", "custom_title", "ctrl_analytics", "ctrl_osd_1", "ctrl_osd_2"],
                 "properties": {
                     "enabled": {
                         "type": "boolean",
@@ -70,6 +74,8 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]]) -> dict:
             "type": "object",
             "title": f"Каналы регистратора ({nvr_id})",
             "propertyOrder": order,
+            "options": {"disable_properties": True},
+            "required": list(ch_props.keys()),
             "properties": ch_props,
         }
         order += 1
@@ -169,6 +175,8 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]]) -> dict:
                 "title": "2. Настройка каналов NVR",
                 "description": "Выберите галочками, какие камеры регистратора и какие элементы управления отображать в Wiren Board. Например, для камер Ezviz отключите OSD-строки.",
                 "propertyOrder": 2,
+                "options": {"disable_properties": True},
+                "required": list(nvr_channel_properties.keys()),
                 "properties": nvr_channel_properties,
             },
             "cameras": {
@@ -244,6 +252,8 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]]) -> dict:
                             "type": "object",
                             "title": "Какие элементы показывать в Wiren Board",
                             "propertyOrder": 10,
+                            "options": {"disable_properties": True},
+                            "required": ["analytics", "osd_1", "osd_2", "io", "ircut"],
                             "properties": {
                                 "analytics": {
                                     "type": "boolean",
