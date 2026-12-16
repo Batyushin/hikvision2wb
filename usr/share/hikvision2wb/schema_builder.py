@@ -199,7 +199,7 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]] = None) -> dict:
                         "title": {
                             "type": "string",
                             "title": "Название в интерфейсе WB",
-                            "default": "Камера у ворот",
+                            "default": "Камера",
                             "propertyOrder": 3,
                             "options": {"grid_columns": 5},
                         },
