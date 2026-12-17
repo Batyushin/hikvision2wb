@@ -269,3 +269,68 @@ def test_snapshot_write_failure(tmp_path):
     asyncio.run(go())
 
     assert w.mqtt.values[("hik_cam_1", "snapshot_status")] == "Ошибка: не удалось получить снимок"
+
+
+def test_motion_alias_and_person_target():
+    w = make_worker()
+    xml = (
+        b'<EventNotificationAlert><eventType>motionDetection</eventType>'
+        b'<eventState>active</eventState><channelID>1</channelID>'
+        b'<targetType>person</targetType></EventNotificationAlert>'
+    )
+    process(w, xml)
+    assert w.mqtt.values[("hik_cam_1", "motion")] == "1"
+    assert w.mqtt.values[("hik_cam_1", "motion_human")] == "1"
+
+
+def test_animal_target():
+    w = make_worker()
+    xml = (
+        b'<EventNotificationAlert><eventType>VMD</eventType>'
+        b'<eventState>active</eventState><channelID>1</channelID>'
+        b'<targetType>zoology</targetType></EventNotificationAlert>'
+    )
+    process(w, xml)
+    assert w.mqtt.values[("hik_cam_1", "motion")] == "1"
+    assert w.mqtt.values[("hik_cam_1", "motion_animal")] == "1"
+    assert ("hik_cam_1", "motion_human") not in w.mqtt.values
+
+
+def test_duration_event_wraps_real_event():
+    w = make_worker()
+    xml = (
+        b'<EventNotificationAlert><eventType>duration</eventType>'
+        b'<eventState>active</eventState><channelID>1</channelID><regionID>1</regionID>'
+        b'<DurationList><Duration><relationEvent>fielddetection</relationEvent></Duration></DurationList>'
+        b'</EventNotificationAlert>'
+    )
+    process(w, xml)
+    assert w.mqtt.values[("hik_cam_1", "zone_1")] == "1"
+
+
+def test_new_event_types():
+    w = make_worker()
+    process(
+        w,
+        b'<EventNotificationAlert><eventType>faceDetection</eventType><eventState>active</eventState>'
+        b'<channelID>1</channelID></EventNotificationAlert>',
+    )
+    process(
+        w,
+        b'<EventNotificationAlert><eventType>audioException</eventType><eventState>active</eventState>'
+        b'<channelID>1</channelID></EventNotificationAlert>',
+    )
+    process(
+        w,
+        b'<EventNotificationAlert><eventType>sceneChangeDetection</eventType><eventState>active</eventState>'
+        b'<channelID>1</channelID></EventNotificationAlert>',
+    )
+    process(
+        w,
+        b'<EventNotificationAlert><eventType>defocus</eventType><eventState>active</eventState>'
+        b'<channelID>1</channelID></EventNotificationAlert>',
+    )
+    assert w.mqtt.values[("hik_cam_1", "face_detected")] == "1"
+    assert w.mqtt.values[("hik_cam_1", "audio_alarm")] == "1"
+    assert w.mqtt.values[("hik_cam_1", "scene_change")] == "1"
+    assert w.mqtt.values[("hik_cam_1", "defocus")] == "1"

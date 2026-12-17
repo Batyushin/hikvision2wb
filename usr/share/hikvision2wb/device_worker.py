@@ -14,6 +14,28 @@ log = logging.getLogger("hikvision2wb.worker")
 ANPR_INITIAL_PIC_NAME = "202001301301320000"
 DEFAULT_SNAPSHOT_DIR = "/mnt/data/hikvision2wb/snapshots"
 
+# Алиасы eventType из ISAPI-документации Hikvision: разные прошивки отдают одно
+# и то же событие под разными именами. Приводим их к каноническим значениям.
+EVENT_TYPE_ALIASES = {
+    "motiondetection": "vmd",
+    "shelteralarm": "tamper",
+    "tamperdetection": "tamper",
+    "facedetection": "face",
+    "facecapture": "face",
+    "facesnap": "face",
+    "defocusdetection": "defocus",
+    "audioexception": "audio",
+    "audiodetection": "audio",
+    "scenechangedetection": "scenechange",
+    "vehicledetection": "anpr",
+}
+
+
+def canonical_event_type(raw: str) -> str:
+    """Приводит eventType к каноническому имени с учётом алиасов прошивок."""
+    key = (raw or "").strip().lower()
+    return EVENT_TYPE_ALIASES.get(key, key)
+
 
 def sanitize_id(name: str) -> str:
     s = re.sub(r"[^a-zA-Z0-9_]", "_", name.strip().lower())
@@ -217,7 +239,8 @@ class HikvisionDeviceWorker:
         else:
             self.mqtt.remove_controls_by_prefixes(
                 wb_dev_id,
-                ("motion", "line_", "zone_", "region_in_", "region_out_", "tamper", "alarm_in_"),
+                ("motion", "line_", "zone_", "region_in_", "region_out_", "tamper", "alarm_in_",
+                 "face_detected", "audio_alarm", "scene_change", "defocus"),
             )
 
         if ctrls_cfg.get("anpr", False):
@@ -681,8 +704,12 @@ class HikvisionDeviceWorker:
         except Exception:
             return
 
-        ev_type = root.findtext("eventType", default="")
         ev_state = root.findtext("eventState", default="")
+        ev_type = canonical_event_type(root.findtext("eventType", default=""))
+
+        # duration-событие оборачивает реальное событие в relationEvent.
+        if ev_type == "duration":
+            ev_type = canonical_event_type(root.findtext(".//DurationList/Duration/relationEvent", default=""))
 
         if ev_type == "videoloss" and ev_state == "inactive":
             return
@@ -702,7 +729,7 @@ class HikvisionDeviceWorker:
         hold_sec = self.channel_hold_times.get(ch_id, self.default_hold_time)
 
         # Обработка распознавания автономеров (ANPR / vehicleDetection)
-        if ev_type in ("ANPR", "vehicleDetection") and self.channel_anpr_enabled.get(ch_id, False):
+        if ev_type == "anpr" and self.channel_anpr_enabled.get(ch_id, False):
             plate = self._event_text(root, ".//licensePlate", ".//originalLicensePlate", ".//plateNumber")
             if plate and plate.lower() not in ("unknown", "none", "noplate"):
                 record = {
@@ -722,49 +749,64 @@ class HikvisionDeviceWorker:
             return
 
         reg_id = root.findtext(".//regionID") or "1"
-        targets = {t.text.lower() for t in root.findall(".//targetType") if t.text}
+        targets = self._target_kinds(root)
 
-        if ev_type == "VMD":
-            self._trigger_sensor(wb_dev_id, "motion", "Движение (VMD)", hold_sec)
-            if "human" in targets:
-                self._trigger_sensor(wb_dev_id, "motion_human", "Движение: Человек", hold_sec)
-            if "vehicle" in targets:
-                self._trigger_sensor(wb_dev_id, "motion_vehicle", "Движение: Автомобиль", hold_sec)
+        if ev_type == "vmd":
+            self._trigger_classified(wb_dev_id, "motion", "Движение (VMD)", targets, hold_sec)
 
         elif ev_type == "linedetection":
-            self._trigger_sensor(wb_dev_id, f"line_{reg_id}", f"Пересечение линии {reg_id}", hold_sec)
-            if "human" in targets:
-                self._trigger_sensor(wb_dev_id, f"line_{reg_id}_human", f"Линия {reg_id}: Человек", hold_sec)
-            if "vehicle" in targets:
-                self._trigger_sensor(wb_dev_id, f"line_{reg_id}_vehicle", f"Линия {reg_id}: Автомобиль", hold_sec)
+            self._trigger_classified(wb_dev_id, f"line_{reg_id}", f"Пересечение линии {reg_id}", targets, hold_sec)
 
         elif ev_type == "fielddetection":
-            self._trigger_sensor(wb_dev_id, f"zone_{reg_id}", f"Вторжение в зону {reg_id}", hold_sec)
-            if "human" in targets:
-                self._trigger_sensor(wb_dev_id, f"zone_{reg_id}_human", f"Зона {reg_id}: Человек", hold_sec)
-            if "vehicle" in targets:
-                self._trigger_sensor(wb_dev_id, f"zone_{reg_id}_vehicle", f"Зона {reg_id}: Автомобиль", hold_sec)
+            self._trigger_classified(wb_dev_id, f"zone_{reg_id}", f"Вторжение в зону {reg_id}", targets, hold_sec)
 
-        elif ev_type == "regionEntrance":
-            self._trigger_sensor(wb_dev_id, f"region_in_{reg_id}", f"Вход в регион {reg_id}", hold_sec)
-            if "human" in targets:
-                self._trigger_sensor(wb_dev_id, f"region_in_{reg_id}_human", f"Вход в регион {reg_id}: Человек", hold_sec)
-            if "vehicle" in targets:
-                self._trigger_sensor(wb_dev_id, f"region_in_{reg_id}_vehicle", f"Вход в регион {reg_id}: Автомобиль", hold_sec)
+        elif ev_type == "regionentrance":
+            self._trigger_classified(wb_dev_id, f"region_in_{reg_id}", f"Вход в регион {reg_id}", targets, hold_sec)
 
-        elif ev_type == "regionExiting":
-            self._trigger_sensor(wb_dev_id, f"region_out_{reg_id}", f"Выход из региона {reg_id}", hold_sec)
-            if "human" in targets:
-                self._trigger_sensor(wb_dev_id, f"region_out_{reg_id}_human", f"Выход из региона {reg_id}: Человек", hold_sec)
-            if "vehicle" in targets:
-                self._trigger_sensor(wb_dev_id, f"region_out_{reg_id}_vehicle", f"Выход из региона {reg_id}: Автомобиль", hold_sec)
+        elif ev_type == "regionexiting":
+            self._trigger_classified(wb_dev_id, f"region_out_{reg_id}", f"Выход из региона {reg_id}", targets, hold_sec)
 
-        elif ev_type == "tamperdetection":
+        elif ev_type == "tamper":
             self._trigger_sensor(wb_dev_id, "tamper", "Саботаж / Закрытие объектива", hold_sec)
 
-        elif ev_type == "IO":
+        elif ev_type == "face":
+            self._trigger_sensor(wb_dev_id, "face_detected", "Обнаружение лица", hold_sec)
+
+        elif ev_type == "audio":
+            self._trigger_sensor(wb_dev_id, "audio_alarm", "Аудио-детекция (звук)", hold_sec)
+
+        elif ev_type == "scenechange":
+            self._trigger_sensor(wb_dev_id, "scene_change", "Смена сцены", hold_sec)
+
+        elif ev_type == "defocus":
+            self._trigger_sensor(wb_dev_id, "defocus", "Расфокусировка", hold_sec)
+
+        elif ev_type == "io":
             io_port = root.findtext("inputIOPortID") or "1"
             self._trigger_sensor(wb_dev_id, f"alarm_in_{io_port}", f"Тревожный вход {io_port}", hold_sec)
+
+    def _target_kinds(self, root) -> Set[str]:
+        """Извлекает и нормализует классификацию целей (человек/авто/животное)."""
+        kinds = set()
+        for path in (".//targetType", ".//objectType", ".//detectionTarget"):
+            for node in root.findall(path):
+                if node.text:
+                    kinds.add(node.text.strip().lower())
+        mapped = set()
+        for kind in kinds:
+            if kind in ("human", "person", "people", "pedestrian"):
+                mapped.add("human")
+            elif kind in ("vehicle", "car", "motor", "motorcycle"):
+                mapped.add("vehicle")
+            elif kind in ("animal", "zoology", "beast"):
+                mapped.add("animal")
+        return mapped
+
+    def _trigger_classified(self, wb_dev_id: str, ctrl_id: str, title: str, targets: Set[str], hold_sec: int):
+        self._trigger_sensor(wb_dev_id, ctrl_id, title, hold_sec)
+        for kind, label in (("human", "Человек"), ("vehicle", "Автомобиль"), ("animal", "Животное")):
+            if kind in targets:
+                self._trigger_sensor(wb_dev_id, f"{ctrl_id}_{kind}", f"{title}: {label}", hold_sec)
 
     @staticmethod
     def _event_text(root, *paths: str) -> str:
