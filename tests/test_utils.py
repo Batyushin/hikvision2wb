@@ -46,8 +46,31 @@ def test_auto_number_keeps_custom_and_renumbers_dup():
 
 
 def test_normalize_config_noop():
-    cfg = {"debug": False, "nvrs": [], "cameras": []}
+    cfg = {
+        "debug": False,
+        "nvrs": [],
+        "cameras": [],
+        "snapshot_dir": "/tmp/snapshots",
+        "snapshot_max_files": 500,
+        "snapshot_on_event": False,
+        "snapshot_cooldown": 10,
+    }
     assert normalize_config(cfg) is False
+
+
+def test_normalize_config_adds_snapshot_defaults():
+    cfg = {"nvrs": [], "cameras": []}
+    assert normalize_config(cfg) is True
+    assert cfg["snapshot_dir"] == "/mnt/data/hikvision2wb/snapshots"
+    assert cfg["snapshot_max_files"] == 500
+    assert cfg["snapshot_on_event"] is False
+    assert cfg["snapshot_cooldown"] == 10
+
+
+def test_normalize_config_removes_nvr_channels():
+    cfg = {"nvrs": [], "cameras": [], "nvr_channels": {"1": {}}}
+    assert normalize_config(cfg) is True
+    assert "nvr_channels" not in cfg
 
 
 def test_normalize_config_adds_nvr_channel_defaults():

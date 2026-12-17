@@ -61,6 +61,25 @@ def auto_number_duplicates(items: list, default_id_prefix: str, default_title_pr
 def normalize_config(cfg: dict) -> bool:
     """Приводит конфиг к актуальной структуре; возвращает True, если что-то изменилось."""
     modified = False
+    # Верхнеуровневые настройки снимков: wb-mqtt-confed показывает поле,
+    # только если ключ есть в данных конфига, поэтому дописываем дефолты.
+    if "snapshot_dir" not in cfg:
+        cfg["snapshot_dir"] = DEFAULT_SNAPSHOT_DIR
+        modified = True
+    if "snapshot_max_files" not in cfg:
+        cfg["snapshot_max_files"] = DEFAULT_SNAPSHOT_MAX_FILES
+        modified = True
+    if "snapshot_on_event" not in cfg:
+        cfg["snapshot_on_event"] = False
+        modified = True
+    if "snapshot_cooldown" not in cfg:
+        cfg["snapshot_cooldown"] = 10
+        modified = True
+    if "nvr_channels" in cfg:
+        # Устаревший/лишний ключ, которого нет в схеме; модуль его не использует.
+        cfg.pop("nvr_channels")
+        modified = True
+
     for nvr_cfg in cfg.get("nvrs", []):
         if "hold_time" in nvr_cfg:
             del nvr_cfg["hold_time"]
