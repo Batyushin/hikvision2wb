@@ -39,6 +39,12 @@ def canonical_event_type(raw: str) -> str:
     return EVENT_TYPE_ALIASES.get(key, key)
 
 
+ANALYTICS_EVENT_TYPES = frozenset({
+    "vmd", "linedetection", "fielddetection", "regionentrance", "regionexiting",
+    "tamper", "face", "audio", "scenechange", "defocus", "io",
+})
+
+
 def sanitize_id(name: str) -> str:
     s = re.sub(r"[^a-zA-Z0-9_]", "_", name.strip().lower())
     s = re.sub(r"_+", "_", s).strip("_")
@@ -79,6 +85,10 @@ class HikvisionDeviceWorker:
 
         self.created_controls: Set[Tuple[str, str]] = set()
         self.reset_tasks: Dict[Tuple[str, str], asyncio.Task] = {}
+        self.snapshot_on_event = bool(cfg.get("snapshot_on_event", False))
+        self.snapshot_cooldown = int(cfg.get("snapshot_cooldown", 10))
+        self._last_snapshot_ts: Dict[int, float] = {}
+        self._snapshot_tasks: Set[asyncio.Task] = set()
 
     async def discover_and_setup(self) -> List[dict]:
         base_id = f"hik_{sanitize_id(self.cfg['id'])}"
@@ -223,6 +233,8 @@ class HikvisionDeviceWorker:
 
     async def stop(self):
         for task in self.reset_tasks.values():
+            task.cancel()
+        for task in list(self._snapshot_tasks):
             task.cancel()
         await self.isapi.close()
 
@@ -393,7 +405,7 @@ class HikvisionDeviceWorker:
             self.mqtt.remove_control(wb_dev_id, "ptz_preset")
             self.mqtt.remove_control(wb_dev_id, "ptz_status")
 
-        if ctrls_cfg.get("snapshot", False):
+        if ctrls_cfg.get("snapshot", False) or self.snapshot_on_event:
             self.mqtt.create_control(
                 wb_dev_id,
                 "snapshot",
@@ -503,7 +515,11 @@ class HikvisionDeviceWorker:
     async def _handle_snapshot_write(self, wb_dev_id: str, channel: int, val: str):
         if str(val).strip() not in ("1", "true", "on"):
             return
-        self.mqtt.set_value(wb_dev_id, "snapshot", "0")
+        await self._capture_snapshot(wb_dev_id, channel, manual=True)
+
+    async def _capture_snapshot(self, wb_dev_id: str, channel: int, manual: bool):
+        if manual:
+            self.mqtt.set_value(wb_dev_id, "snapshot", "0")
         self.mqtt.set_value(wb_dev_id, "snapshot_status", "Сохранение снимка…")
         data = await self.isapi.get_snapshot(channel)
         if not data:
@@ -517,6 +533,17 @@ class HikvisionDeviceWorker:
             log.info("[%s] Снимок сохранён: %s", wb_dev_id, path)
         else:
             self.mqtt.set_value(wb_dev_id, "snapshot_status", "Ошибка сохранения файла")
+
+    def _maybe_auto_snapshot(self, ch_id: int, wb_dev_id: str):
+        if not self.snapshot_on_event:
+            return
+        now = time.monotonic()
+        if now - self._last_snapshot_ts.get(ch_id, 0) < self.snapshot_cooldown:
+            return
+        self._last_snapshot_ts[ch_id] = now
+        task = asyncio.create_task(self._capture_snapshot(wb_dev_id, ch_id, manual=False))
+        self._snapshot_tasks.add(task)
+        task.add_done_callback(self._snapshot_tasks.discard)
 
     def _save_snapshot_file(self, wb_dev_id: str, data: bytes) -> Optional[str]:
         snap_dir = self.cfg.get("snapshot_dir", DEFAULT_SNAPSHOT_DIR)
@@ -762,6 +789,7 @@ class HikvisionDeviceWorker:
                 }
                 self._publish_anpr_record(wb_dev_id, ch_id, record, hold_sec)
                 log.info("[%s] Распознан автономер: %s", wb_dev_id, plate)
+                self._maybe_auto_snapshot(ch_id, wb_dev_id)
             return
 
         if not self.channel_analytics_enabled.get(ch_id, False):
@@ -769,6 +797,9 @@ class HikvisionDeviceWorker:
 
         reg_id = root.findtext(".//regionID") or "1"
         targets = self._target_kinds(root)
+
+        if self.snapshot_on_event and ev_type in ANALYTICS_EVENT_TYPES:
+            self._maybe_auto_snapshot(ch_id, wb_dev_id)
 
         if ev_type == "vmd":
             self._trigger_classified(wb_dev_id, "motion", "Движение (VMD)", targets, hold_sec)

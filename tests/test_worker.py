@@ -346,3 +346,30 @@ def test_snapshot_retention(tmp_path):
         assert path is not None
     files = [f for f in os.listdir(tmp_path) if f.endswith(".jpg")]
     assert len(files) == 2
+
+
+def test_auto_snapshot_on_event(tmp_path):
+    class SnapshotIsapi(FakeIsapi):
+        async def get_snapshot(self, channel):
+            return b"\xff\xd8\xff" + b"auto"
+
+    w = make_worker()
+    w.isapi = SnapshotIsapi()
+    w.cfg["snapshot_dir"] = str(tmp_path)
+    w.snapshot_on_event = True
+    w.snapshot_cooldown = 0
+
+    async def go():
+        w._process_event_xml(
+            b'<EventNotificationAlert><eventType>VMD</eventType><eventState>active</eventState>'
+            b'<channelID>1</channelID></EventNotificationAlert>'
+        )
+        for t in list(w.reset_tasks.values()):
+            t.cancel()
+        if w._snapshot_tasks:
+            await asyncio.gather(*list(w._snapshot_tasks), return_exceptions=True)
+
+    asyncio.run(go())
+    path = w.mqtt.values[("hik_cam_1", "snapshot_path")]
+    assert path and path.startswith(str(tmp_path))
+    assert w.mqtt.values[("hik_cam_1", "snapshot_status")] == "Снимок сохранён"

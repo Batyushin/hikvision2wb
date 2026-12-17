@@ -124,6 +124,8 @@ async def main():
         worker_cfg["mode"] = "nvr"
         worker_cfg["snapshot_dir"] = cfg.get("snapshot_dir", DEFAULT_SNAPSHOT_DIR)
         worker_cfg["snapshot_max_files"] = cfg.get("snapshot_max_files", DEFAULT_SNAPSHOT_MAX_FILES)
+        worker_cfg["snapshot_on_event"] = cfg.get("snapshot_on_event", False)
+        worker_cfg["snapshot_cooldown"] = cfg.get("snapshot_cooldown", 10)
         worker = HikvisionDeviceWorker(worker_cfg, mqtt_client)
         try:
             discovered = await worker.discover_and_setup()
@@ -142,6 +144,8 @@ async def main():
         worker_cfg["mode"] = "camera"
         worker_cfg["snapshot_dir"] = cfg.get("snapshot_dir", DEFAULT_SNAPSHOT_DIR)
         worker_cfg["snapshot_max_files"] = cfg.get("snapshot_max_files", DEFAULT_SNAPSHOT_MAX_FILES)
+        worker_cfg["snapshot_on_event"] = cfg.get("snapshot_on_event", False)
+        worker_cfg["snapshot_cooldown"] = cfg.get("snapshot_cooldown", 10)
         worker = HikvisionDeviceWorker(worker_cfg, mqtt_client)
         try:
             await worker.discover_and_setup()

@@ -365,6 +365,21 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]] = None) -> dict:
                 "minimum": 0,
                 "propertyOrder": 5,
             },
+            "snapshot_on_event": {
+                "type": "boolean",
+                "title": "Автоснимок при сработке события",
+                "description": "Сохранять кадр автоматически при движении, ANPR и других событиях аналитики.",
+                "default": False,
+                "propertyOrder": 6,
+            },
+            "snapshot_cooldown": {
+                "type": "integer",
+                "title": "Пауза между автоснимками (сек)",
+                "default": 10,
+                "minimum": 1,
+                "maximum": 3600,
+                "propertyOrder": 7,
+            },
         },
     }
 
