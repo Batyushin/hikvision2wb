@@ -3,6 +3,8 @@ import logging
 import os
 from typing import Dict, List
 
+from version import VERSION
+
 log = logging.getLogger("hikvision2wb.schema")
 
 SCHEMA_PATHS = [
@@ -18,7 +20,7 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]] = None) -> dict:
     return {
         "type": "object",
         "title": "Интеграция Hikvision / HiWatch (hikvision2wb)",
-        "description": "Интеграция IP-камер и видеорегистраторов Hikvision / HiWatch в виртуальные устройства Wiren Board. Автор: Дмитрий Батюшин (@red_ik) — github.com/Batyushin/hikvision2wb",
+        "description": "Интеграция IP-камер и видеорегистраторов Hikvision / HiWatch в виртуальные устройства Wiren Board. Автор: Дмитрий Батюшин (@red_ik) — github.com/Batyushin/hikvision2wb · v" + VERSION,
         "configFile": {
             "path": "/etc/hikvision2wb.conf",
             "service": "hikvision2wb",

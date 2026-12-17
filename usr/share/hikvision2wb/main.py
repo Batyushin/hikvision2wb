@@ -9,6 +9,7 @@ from typing import List, Optional, Tuple
 from mqtt_client import WbMqttClient
 from device_worker import HikvisionDeviceWorker
 from schema_builder import write_schema_file
+from version import VERSION
 
 CONFIG_PATH = os.environ.get("HIKVISION2WB_CONF", "/etc/hikvision2wb.conf")
 
@@ -21,8 +22,12 @@ def load_config() -> dict:
 
 
 def save_config(cfg: dict):
-    with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+    tmp_path = CONFIG_PATH + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
         json.dump(cfg, f, ensure_ascii=False, indent=4)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp_path, CONFIG_PATH)
 
 
 def auto_number_duplicates(items: list, default_id_prefix: str, default_title_prefix: str) -> bool:
@@ -90,6 +95,7 @@ async def main():
         datefmt="%Y-%m-%d %H:%M:%S",
     )
     log = logging.getLogger("hikvision2wb")
+    log.info("hikvision2wb v%s (конфигурация: %s)", VERSION, CONFIG_PATH)
 
     write_schema_file()
 

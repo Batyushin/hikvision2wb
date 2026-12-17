@@ -1,7 +1,7 @@
 {
   "type": "object",
   "title": "Интеграция Hikvision / HiWatch (hikvision2wb)",
-  "description": "Интеграция IP-камер и видеорегистраторов Hikvision / HiWatch в виртуальные устройства Wiren Board. Автор: Дмитрий Батюшин (@red_ik) — github.com/Batyushin/hikvision2wb",
+  "description": "Интеграция IP-камер и видеорегистраторов Hikvision / HiWatch в виртуальные устройства Wiren Board. Автор: Дмитрий Батюшин (@red_ik) — github.com/Batyushin/hikvision2wb · v1.0.0",
   "configFile": {
     "path": "/etc/hikvision2wb.conf",
     "service": "hikvision2wb"

@@ -321,8 +321,19 @@ class HikvisionDeviceWorker:
                     self._handle_ircut_write(d, c, val)
                 ),
             )
+            order += 1
+            self.mqtt.create_control(
+                wb_dev_id,
+                "ir_status",
+                "Статус ИК-команды",
+                ctrl_type="text",
+                readonly=True,
+                order=order,
+                initial_value="Готов",
+            )
         else:
             self.mqtt.remove_control(wb_dev_id, "ir_mode")
+            self.mqtt.remove_control(wb_dev_id, "ir_status")
 
         if ctrls_cfg.get("ptz", False):
             self.mqtt.create_control(
@@ -380,17 +391,29 @@ class HikvisionDeviceWorker:
         if ok:
             self.mqtt.set_value(wb_dev_id, ctrl_id, text)
             log.info("[%s] OSD строка %s обновлена: %r", wb_dev_id, line_num, text)
+        else:
+            log.warning("[%s] OSD строка %s: не удалось обновить текст", wb_dev_id, line_num)
 
     async def _handle_io_write(self, wb_dev_id: str, out_id: int, ctrl_id: str, val: str):
         state = str(val).strip() in ("1", "true", "on")
         ok = await self.isapi.trigger_io_output(out_id, state)
         if ok:
             self.mqtt.set_value(wb_dev_id, ctrl_id, "1" if state else "0")
+        else:
+            self.mqtt.set_value(wb_dev_id, ctrl_id, "0" if state else "1")
+            log.warning("[%s] Реле %s: не удалось переключить", wb_dev_id, out_id)
 
     async def _handle_ircut_write(self, wb_dev_id: str, channel: int, val: str):
         mode = str(val).strip().lower()
+        if mode not in ("auto", "day", "night"):
+            self.mqtt.set_value(wb_dev_id, "ir_status", f"Недопустимый режим: {val!r}")
+            return
         if await self.isapi.set_ircut_mode(channel, mode):
             self.mqtt.set_value(wb_dev_id, "ir_mode", mode)
+            self.mqtt.set_value(wb_dev_id, "ir_status", f"Режим {mode} применён")
+        else:
+            self.mqtt.set_value(wb_dev_id, "ir_status", f"Ошибка применения режима {mode}")
+            log.warning("[%s] ИК: не удалось применить режим %s", wb_dev_id, mode)
 
     async def _handle_ptz_preset_write(self, wb_dev_id: str, channel: int, val: str):
         try:
