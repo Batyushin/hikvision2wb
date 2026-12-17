@@ -43,6 +43,9 @@ class FakeIsapi:
     async def get_anpr_plates(self, channel, after_pic_name):
         return None
 
+    async def get_snapshot(self, channel):
+        return None
+
     async def close(self):
         pass
 
@@ -233,3 +236,36 @@ def test_discover_camera_reachable():
     assert result == []
     assert w.channel_devices == {1: "hik_cam_1"}
     assert w.channel_online_state[1] is True
+
+
+def test_snapshot_write_saves_file(tmp_path):
+    class SnapshotIsapi(FakeIsapi):
+        async def get_snapshot(self, channel):
+            return b"\xff\xd8\xff" + b"fakejpeg"
+
+    w = make_worker()
+    w.isapi = SnapshotIsapi()
+    w.cfg["snapshot_dir"] = str(tmp_path)
+
+    async def go():
+        await w._handle_snapshot_write("hik_cam_1", 1, "1")
+
+    asyncio.run(go())
+
+    assert w.mqtt.values[("hik_cam_1", "snapshot")] == "0"
+    path = w.mqtt.values[("hik_cam_1", "snapshot_path")]
+    assert path and path.startswith(str(tmp_path))
+    assert open(path, "rb").read() == b"\xff\xd8\xff" + b"fakejpeg"
+    assert w.mqtt.values[("hik_cam_1", "snapshot_status")] == "Снимок сохранён"
+
+
+def test_snapshot_write_failure(tmp_path):
+    w = make_worker()  # FakeIsapi.get_snapshot returns None
+    w.cfg["snapshot_dir"] = str(tmp_path)
+
+    async def go():
+        await w._handle_snapshot_write("hik_cam_1", 1, "1")
+
+    asyncio.run(go())
+
+    assert w.mqtt.values[("hik_cam_1", "snapshot_status")] == "Ошибка: не удалось получить снимок"

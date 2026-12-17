@@ -7,7 +7,7 @@ import signal
 from typing import List, Optional, Tuple
 
 from mqtt_client import WbMqttClient
-from device_worker import HikvisionDeviceWorker
+from device_worker import DEFAULT_SNAPSHOT_DIR, HikvisionDeviceWorker
 from schema_builder import write_schema_file
 from version import VERSION
 
@@ -75,6 +75,9 @@ def normalize_config(cfg: dict) -> bool:
             if "ctrl_ircut" not in ch:
                 ch["ctrl_ircut"] = False
                 modified = True
+            if "ctrl_snapshot" not in ch:
+                ch["ctrl_snapshot"] = False
+                modified = True
     for cam_cfg in cfg.get("cameras", []):
         ctrls = cam_cfg.setdefault("controls", {})
         if "anpr" not in ctrls:
@@ -82,6 +85,9 @@ def normalize_config(cfg: dict) -> bool:
             modified = True
         if "ptz" not in ctrls:
             ctrls["ptz"] = False
+            modified = True
+        if "snapshot" not in ctrls:
+            ctrls["snapshot"] = False
             modified = True
     return modified
 
@@ -116,6 +122,7 @@ async def main():
             return None, [], False
         worker_cfg = dict(nvr_cfg)
         worker_cfg["mode"] = "nvr"
+        worker_cfg["snapshot_dir"] = cfg.get("snapshot_dir", DEFAULT_SNAPSHOT_DIR)
         worker = HikvisionDeviceWorker(worker_cfg, mqtt_client)
         try:
             discovered = await worker.discover_and_setup()
@@ -132,6 +139,7 @@ async def main():
             return None, [], False
         worker_cfg = dict(cam_cfg)
         worker_cfg["mode"] = "camera"
+        worker_cfg["snapshot_dir"] = cfg.get("snapshot_dir", DEFAULT_SNAPSHOT_DIR)
         worker = HikvisionDeviceWorker(worker_cfg, mqtt_client)
         try:
             await worker.discover_and_setup()

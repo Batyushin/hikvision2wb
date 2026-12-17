@@ -207,6 +207,15 @@
                   "options": {
                     "grid_columns": 4
                   }
+                },
+                "ctrl_snapshot": {
+                  "type": "boolean",
+                  "title": "Снимок (сохранять кадр)",
+                  "default": false,
+                  "propertyOrder": 11,
+                  "options": {
+                    "grid_columns": 4
+                  }
                 }
               },
               "required": [
@@ -395,6 +404,15 @@
                 "options": {
                   "grid_columns": 4
                 }
+              },
+              "snapshot": {
+                "type": "boolean",
+                "title": "Снимок (сохранять кадр)",
+                "default": false,
+                "propertyOrder": 8,
+                "options": {
+                  "grid_columns": 4
+                }
               }
             }
           }
@@ -411,6 +429,12 @@
       "title": "Подробное логирование (Debug)",
       "default": false,
       "propertyOrder": 3
+    },
+    "snapshot_dir": {
+      "type": "string",
+      "title": "Папка для сохранения снимков",
+      "default": "/mnt/data/hikvision2wb/snapshots",
+      "propertyOrder": 4
     }
   }
 }

@@ -298,3 +298,15 @@ class IsapiClient:
         except Exception as e:
             log.error("PUT %s error: %s", path, e)
             return False, str(e)
+
+    async def get_snapshot(self, channel: int) -> Optional[bytes]:
+        """Возвращает JPEG-кадр канала (снимок) или None при ошибке."""
+        path = f"/ISAPI/Streaming/channels/{channel}/picture"
+        try:
+            resp = await self._client.get(f"{self.base_url}{path}", timeout=15.0)
+            if resp.status_code == 200 and resp.content:
+                return resp.content
+            log.warning("GET %s -> HTTP %s", path, resp.status_code)
+        except Exception as e:
+            log.error("GET %s error: %s", path, e)
+        return None

@@ -1,8 +1,10 @@
 import asyncio
 import logging
+import os
 import re
+import time
 from collections import OrderedDict
-from typing import Dict, List, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 import httpx
 
 from isapi_client import IsapiClient, strip_ns
@@ -10,6 +12,7 @@ from mqtt_client import WbMqttClient
 
 log = logging.getLogger("hikvision2wb.worker")
 ANPR_INITIAL_PIC_NAME = "202001301301320000"
+DEFAULT_SNAPSHOT_DIR = "/mnt/data/hikvision2wb/snapshots"
 
 
 def sanitize_id(name: str) -> str:
@@ -97,6 +100,7 @@ class HikvisionDeviceWorker:
                         "ctrl_osd_1": True,
                         "ctrl_osd_2": False,
                         "ctrl_ircut": False,
+                        "ctrl_snapshot": False,
                     }
                     configured_list.append(item)
                     channels_changed = True
@@ -129,6 +133,7 @@ class HikvisionDeviceWorker:
                     "osd_2": item.get("ctrl_osd_2", False),
                     "io": False,
                     "ircut": item.get("ctrl_ircut", False),
+                    "snapshot": item.get("ctrl_snapshot", False),
                 }
                 self.channel_analytics_enabled[ch_id] = ctrls_cfg["analytics"]
                 self.channel_anpr_enabled[ch_id] = ctrls_cfg["anpr"]
@@ -161,6 +166,7 @@ class HikvisionDeviceWorker:
                 "osd_2": raw_ctrls.get("osd_2", False),
                 "io": raw_ctrls.get("io", False),
                 "ircut": raw_ctrls.get("ircut", False),
+                "snapshot": raw_ctrls.get("snapshot", False),
             }
             self.channel_analytics_enabled[ch_id] = ctrls_cfg["analytics"]
             self.channel_anpr_enabled[ch_id] = ctrls_cfg["anpr"]
@@ -362,6 +368,32 @@ class HikvisionDeviceWorker:
             self.mqtt.remove_control(wb_dev_id, "ptz_preset")
             self.mqtt.remove_control(wb_dev_id, "ptz_status")
 
+        if ctrls_cfg.get("snapshot", False):
+            self.mqtt.create_control(
+                wb_dev_id,
+                "snapshot",
+                "Сделать снимок",
+                ctrl_type="switch",
+                readonly=False,
+                order=order,
+                initial_value="0",
+                on_command=lambda val, d=wb_dev_id, c=channel: asyncio.create_task(
+                    self._handle_snapshot_write(d, c, val)
+                ),
+            )
+            order += 1
+            self.mqtt.create_control(
+                wb_dev_id, "snapshot_path", "Путь к снимку", "text", readonly=True, order=order, initial_value=""
+            )
+            order += 1
+            self.mqtt.create_control(
+                wb_dev_id, "snapshot_status", "Статус снимка", "text", readonly=True, order=order, initial_value="Готов"
+            )
+        else:
+            self.mqtt.remove_control(wb_dev_id, "snapshot")
+            self.mqtt.remove_control(wb_dev_id, "snapshot_path")
+            self.mqtt.remove_control(wb_dev_id, "snapshot_status")
+
     def _ensure_sensor(self, wb_dev_id: str, ctrl_id: str, title: str, order: int = 50):
         key = (wb_dev_id, ctrl_id)
         if key not in self.created_controls:
@@ -442,6 +474,37 @@ class HikvisionDeviceWorker:
                 f"Канал {channel}, пресет {preset_id}: ошибка ({response_detail})",
             )
             log.warning("[%s] PTZ: канал %s, пресет %s: %s", wb_dev_id, channel, preset_id, response_detail)
+
+    async def _handle_snapshot_write(self, wb_dev_id: str, channel: int, val: str):
+        if str(val).strip() not in ("1", "true", "on"):
+            return
+        self.mqtt.set_value(wb_dev_id, "snapshot", "0")
+        self.mqtt.set_value(wb_dev_id, "snapshot_status", "Сохранение снимка…")
+        data = await self.isapi.get_snapshot(channel)
+        if not data:
+            self.mqtt.set_value(wb_dev_id, "snapshot_status", "Ошибка: не удалось получить снимок")
+            log.warning("[%s] Снимок: не удалось получить кадр с канала %s", wb_dev_id, channel)
+            return
+        path = await asyncio.to_thread(self._save_snapshot_file, wb_dev_id, data)
+        if path:
+            self.mqtt.set_value(wb_dev_id, "snapshot_path", path)
+            self.mqtt.set_value(wb_dev_id, "snapshot_status", "Снимок сохранён")
+            log.info("[%s] Снимок сохранён: %s", wb_dev_id, path)
+        else:
+            self.mqtt.set_value(wb_dev_id, "snapshot_status", "Ошибка сохранения файла")
+
+    def _save_snapshot_file(self, wb_dev_id: str, data: bytes) -> Optional[str]:
+        snap_dir = self.cfg.get("snapshot_dir", DEFAULT_SNAPSHOT_DIR)
+        try:
+            os.makedirs(snap_dir, exist_ok=True)
+            timestamp = time.strftime("%Y%m%d_%H%M%S")
+            path = os.path.join(snap_dir, f"{sanitize_id(wb_dev_id)}_{timestamp}.jpg")
+            with open(path, "wb") as f:
+                f.write(data)
+            return path
+        except Exception as e:
+            log.error("[%s] Не удалось сохранить снимок: %s", wb_dev_id, e)
+            return None
 
     async def _initialize_anpr_poll(self, channel: int):
         records = await self.isapi.get_anpr_plates(channel, ANPR_INITIAL_PIC_NAME)
