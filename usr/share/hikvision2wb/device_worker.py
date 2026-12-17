@@ -62,8 +62,8 @@ class HikvisionDeviceWorker:
             nvr_reachable = live_channels is not None
             live_map = {int(c["id"]): c for c in live_channels} if live_channels else {}
 
-            configured_list = self.cfg.get("channels") or []
-            updated_config_list = []
+            configured_list = list(self.cfg.get("channels") or [])
+            channels_changed = False
 
             if not nvr_reachable:
                 if not configured_list:
@@ -72,20 +72,24 @@ class HikvisionDeviceWorker:
                         "Сохраните конфигурацию повторно, когда он будет онлайн.",
                         base_id,
                     )
-                    return updated_config_list
+                    return []
                 log.warning(
                     "[%s] Регистратор недоступен — использую ранее сохранённые каналы (офлайн).",
                     base_id,
                 )
 
-            if not configured_list:
-                for ch in live_channels:
-                    cid = int(ch["id"])
-                    ch_name = format_default_channel_name(str(ch["name"]), cid)
+            # Добавляем в конфиг новые каналы, появившиеся на регистраторе,
+            # и заполняем список каналов при первом запуске.
+            if nvr_reachable:
+                known_ids = {int(item.get("channel", 1)) for item in configured_list}
+                for cid in sorted(live_map):
+                    if cid in known_ids:
+                        continue
+                    ch = live_map[cid]
                     item = {
                         "channel": cid,
                         "enabled": bool(ch.get("online", True)),
-                        "name": ch_name,
+                        "name": format_default_channel_name(str(ch.get("name")), cid),
                         "hold_time": 5,
                         "ctrl_analytics": True,
                         "ctrl_anpr": False,
@@ -94,7 +98,9 @@ class HikvisionDeviceWorker:
                         "ctrl_osd_2": False,
                     }
                     configured_list.append(item)
-                    updated_config_list.append(item)
+                    channels_changed = True
+                    known_ids.add(cid)
+                    log.info("[%s] Обнаружен новый канал %s: %s", base_id, cid, item["name"])
 
             for item in configured_list:
                 ch_id = int(item.get("channel", 1))
@@ -108,7 +114,7 @@ class HikvisionDeviceWorker:
 
                 wb_title = f"{base_title}: {raw_name} (Канал {ch_id})"
                 live_info = live_map.get(ch_id, {})
-                ch_online = bool(live_info.get("online", True)) if nvr_reachable else False
+                ch_online = bool(live_info.get("online", False)) if nvr_reachable else False
 
                 self.channel_devices[ch_id] = wb_dev_id
                 self.channel_online_state[ch_id] = ch_online
@@ -134,7 +140,7 @@ class HikvisionDeviceWorker:
                     initial_online=ch_online,
                 )
 
-            return updated_config_list
+            return configured_list if channels_changed else []
 
         else:
             ch_id = int(self.cfg.get("channel", 1))
