@@ -198,6 +198,15 @@
                   "options": {
                     "grid_columns": 4
                   }
+                },
+                "ctrl_ircut": {
+                  "type": "boolean",
+                  "title": "Режим ИК (день/ночь/авто)",
+                  "default": false,
+                  "propertyOrder": 10,
+                  "options": {
+                    "grid_columns": 4
+                  }
                 }
               },
               "required": [

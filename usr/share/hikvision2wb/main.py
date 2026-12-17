@@ -67,6 +67,9 @@ def normalize_config(cfg: dict) -> bool:
             if "ctrl_ptz" not in ch:
                 ch["ctrl_ptz"] = False
                 modified = True
+            if "ctrl_ircut" not in ch:
+                ch["ctrl_ircut"] = False
+                modified = True
     for cam_cfg in cfg.get("cameras", []):
         ctrls = cam_cfg.setdefault("controls", {})
         if "anpr" not in ctrls:

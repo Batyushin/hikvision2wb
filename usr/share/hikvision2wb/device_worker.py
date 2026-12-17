@@ -96,6 +96,7 @@ class HikvisionDeviceWorker:
                         "ctrl_ptz": False,
                         "ctrl_osd_1": True,
                         "ctrl_osd_2": False,
+                        "ctrl_ircut": False,
                     }
                     configured_list.append(item)
                     channels_changed = True
@@ -127,7 +128,7 @@ class HikvisionDeviceWorker:
                     "osd_1": item.get("ctrl_osd_1", True),
                     "osd_2": item.get("ctrl_osd_2", False),
                     "io": False,
-                    "ircut": False,
+                    "ircut": item.get("ctrl_ircut", False),
                 }
                 self.channel_analytics_enabled[ch_id] = ctrls_cfg["analytics"]
                 self.channel_anpr_enabled[ch_id] = ctrls_cfg["anpr"]

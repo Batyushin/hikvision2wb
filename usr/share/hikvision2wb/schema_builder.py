@@ -174,6 +174,13 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]] = None) -> dict:
                                         "propertyOrder": 9,
                                         "options": {"grid_columns": 4},
                                     },
+                                    "ctrl_ircut": {
+                                        "type": "boolean",
+                                        "title": "Режим ИК (день/ночь/авто)",
+                                        "default": False,
+                                        "propertyOrder": 10,
+                                        "options": {"grid_columns": 4},
+                                    },
                                 },
                                 "required": ["channel", "name"],
                             },
