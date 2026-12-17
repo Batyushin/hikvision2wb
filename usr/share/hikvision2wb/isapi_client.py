@@ -300,13 +300,23 @@ class IsapiClient:
             return False, str(e)
 
     async def get_snapshot(self, channel: int) -> Optional[bytes]:
-        """Возвращает JPEG-кадр канала (снимок) или None при ошибке."""
-        path = f"/ISAPI/Streaming/channels/{channel}/picture"
-        try:
-            resp = await self._client.get(f"{self.base_url}{path}", timeout=15.0)
-            if resp.status_code == 200 and resp.content:
-                return resp.content
-            log.warning("GET %s -> HTTP %s", path, resp.status_code)
-        except Exception as e:
-            log.error("GET %s error: %s", path, e)
+        """Возвращает JPEG-кадр канала (снимок) или None при ошибке.
+
+        ISAPI использует «потоковый» номер канала (канал N -> N01, основной поток),
+        поэтому для канала 1 путь — /ISAPI/Streaming/channels/101/picture.
+        Для гибридных NVR есть запасной путь через ContentMgmt/StreamingProxy.
+        """
+        stream_channel = f"{channel}01"
+        paths = (
+            f"/ISAPI/Streaming/channels/{stream_channel}/picture",
+            f"/ISAPI/ContentMgmt/StreamingProxy/channels/{stream_channel}/picture",
+        )
+        for path in paths:
+            try:
+                resp = await self._client.get(f"{self.base_url}{path}", timeout=15.0)
+                if resp.status_code == 200 and resp.content:
+                    return resp.content
+                log.warning("GET %s -> HTTP %s", path, resp.status_code)
+            except Exception as e:
+                log.error("GET %s error: %s", path, e)
         return None
