@@ -7,7 +7,7 @@ import signal
 from typing import List, Optional, Tuple
 
 from mqtt_client import WbMqttClient
-from device_worker import DEFAULT_SNAPSHOT_DIR, HikvisionDeviceWorker
+from device_worker import DEFAULT_SNAPSHOT_DIR, DEFAULT_SNAPSHOT_MAX_FILES, HikvisionDeviceWorker
 from schema_builder import write_schema_file
 from version import VERSION
 
@@ -123,6 +123,7 @@ async def main():
         worker_cfg = dict(nvr_cfg)
         worker_cfg["mode"] = "nvr"
         worker_cfg["snapshot_dir"] = cfg.get("snapshot_dir", DEFAULT_SNAPSHOT_DIR)
+        worker_cfg["snapshot_max_files"] = cfg.get("snapshot_max_files", DEFAULT_SNAPSHOT_MAX_FILES)
         worker = HikvisionDeviceWorker(worker_cfg, mqtt_client)
         try:
             discovered = await worker.discover_and_setup()
@@ -140,6 +141,7 @@ async def main():
         worker_cfg = dict(cam_cfg)
         worker_cfg["mode"] = "camera"
         worker_cfg["snapshot_dir"] = cfg.get("snapshot_dir", DEFAULT_SNAPSHOT_DIR)
+        worker_cfg["snapshot_max_files"] = cfg.get("snapshot_max_files", DEFAULT_SNAPSHOT_MAX_FILES)
         worker = HikvisionDeviceWorker(worker_cfg, mqtt_client)
         try:
             await worker.discover_and_setup()

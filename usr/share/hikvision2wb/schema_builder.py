@@ -357,6 +357,14 @@ def build_schema(discovered_nvrs: Dict[str, List[dict]] = None) -> dict:
                 "default": "/mnt/data/hikvision2wb/snapshots",
                 "propertyOrder": 4,
             },
+            "snapshot_max_files": {
+                "type": "integer",
+                "title": "Максимум снимков (0 = без лимита)",
+                "description": "Старые снимки удаляются автоматически при превышении лимита.",
+                "default": 500,
+                "minimum": 0,
+                "propertyOrder": 5,
+            },
         },
     }
 

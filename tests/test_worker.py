@@ -1,4 +1,5 @@
 import asyncio
+import os
 
 from device_worker import HikvisionDeviceWorker
 
@@ -334,3 +335,14 @@ def test_new_event_types():
     assert w.mqtt.values[("hik_cam_1", "audio_alarm")] == "1"
     assert w.mqtt.values[("hik_cam_1", "scene_change")] == "1"
     assert w.mqtt.values[("hik_cam_1", "defocus")] == "1"
+
+
+def test_snapshot_retention(tmp_path):
+    w = make_worker()
+    w.cfg["snapshot_dir"] = str(tmp_path)
+    w.cfg["snapshot_max_files"] = 2
+    for i in range(3):
+        path = w._save_snapshot_file("hik_cam_1", f"img{i}".encode())
+        assert path is not None
+    files = [f for f in os.listdir(tmp_path) if f.endswith(".jpg")]
+    assert len(files) == 2

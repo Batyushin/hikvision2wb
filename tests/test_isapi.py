@@ -64,21 +64,24 @@ def test_get_nvr_channels_reachable(monkeypatch):
     assert channels[1]["online"] is False
 
 
-def test_get_snapshot_uses_stream_channel(monkeypatch):
+def test_get_snapshot_tries_multiple_paths(monkeypatch):
     client = IsapiClient("1.2.3.4", 80, "u", "p")
     calls = []
 
     class FakeResp:
-        def __init__(self, status_code, content):
+        def __init__(self, status_code, content=b""):
             self.status_code = status_code
             self.content = content
             self.text = ""
 
     async def fake_get(url, timeout=None):
         calls.append(str(url))
-        return FakeResp(200, b"\xff\xd8\xff")
+        if "channels/101/picture" in str(url):
+            return FakeResp(200, b"\xff\xd8\xff")
+        return FakeResp(404)
 
     monkeypatch.setattr(client._client, "get", fake_get)
     data = asyncio.run(client.get_snapshot(1))
     assert data == b"\xff\xd8\xff"
-    assert calls[0].endswith("/ISAPI/Streaming/channels/101/picture")
+    assert calls[0].endswith("/channels/1/picture")
+    assert calls[1].endswith("/channels/101/picture")

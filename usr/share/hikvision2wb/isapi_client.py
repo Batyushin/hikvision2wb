@@ -302,21 +302,28 @@ class IsapiClient:
     async def get_snapshot(self, channel: int) -> Optional[bytes]:
         """Возвращает JPEG-кадр канала (снимок) или None при ошибке.
 
-        ISAPI использует «потоковый» номер канала (канал N -> N01, основной поток),
-        поэтому для канала 1 путь — /ISAPI/Streaming/channels/101/picture.
-        Для гибридных NVR есть запасной путь через ContentMgmt/StreamingProxy.
+        Разные прошивки используют разный формат номера потока в пути
+        (1, 101, 102...). Перебираем несколько вариантов и возвращаем первый
+        успешный кадр.
         """
-        stream_channel = f"{channel}01"
-        paths = (
-            f"/ISAPI/Streaming/channels/{stream_channel}/picture",
-            f"/ISAPI/ContentMgmt/StreamingProxy/channels/{stream_channel}/picture",
+        candidates = (
+            f"/ISAPI/Streaming/channels/{channel}/picture",
+            f"/ISAPI/Streaming/channels/{channel}01/picture",
+            f"/ISAPI/Streaming/channels/{channel}02/picture",
+            f"/ISAPI/ContentMgmt/StreamingProxy/channels/{channel}01/picture",
         )
-        for path in paths:
+        last_status = None
+        for path in candidates:
             try:
                 resp = await self._client.get(f"{self.base_url}{path}", timeout=15.0)
                 if resp.status_code == 200 and resp.content:
                     return resp.content
-                log.warning("GET %s -> HTTP %s", path, resp.status_code)
+                last_status = resp.status_code
+                log.debug("GET %s -> HTTP %s", path, resp.status_code)
             except Exception as e:
-                log.error("GET %s error: %s", path, e)
+                log.debug("GET %s error: %s", path, e)
+        if last_status is not None:
+            log.warning("Снимок: все пути вернули ошибку (последний HTTP %s)", last_status)
+        else:
+            log.warning("Снимок: ни один путь не ответил (ошибки соединения)")
         return None

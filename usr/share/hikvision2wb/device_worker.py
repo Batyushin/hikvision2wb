@@ -4,6 +4,7 @@ import os
 import re
 import time
 from collections import OrderedDict
+from datetime import datetime
 from typing import Dict, List, Optional, Set, Tuple
 import httpx
 
@@ -13,6 +14,7 @@ from mqtt_client import WbMqttClient
 log = logging.getLogger("hikvision2wb.worker")
 ANPR_INITIAL_PIC_NAME = "202001301301320000"
 DEFAULT_SNAPSHOT_DIR = "/mnt/data/hikvision2wb/snapshots"
+DEFAULT_SNAPSHOT_MAX_FILES = 500
 
 # Алиасы eventType из ISAPI-документации Hikvision: разные прошивки отдают одно
 # и то же событие под разными именами. Приводим их к каноническим значениям.
@@ -520,14 +522,31 @@ class HikvisionDeviceWorker:
         snap_dir = self.cfg.get("snapshot_dir", DEFAULT_SNAPSHOT_DIR)
         try:
             os.makedirs(snap_dir, exist_ok=True)
-            timestamp = time.strftime("%Y%m%d_%H%M%S")
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
             path = os.path.join(snap_dir, f"{sanitize_id(wb_dev_id)}_{timestamp}.jpg")
             with open(path, "wb") as f:
                 f.write(data)
+            self._enforce_snapshot_retention(snap_dir)
             return path
         except Exception as e:
             log.error("[%s] Не удалось сохранить снимок: %s", wb_dev_id, e)
             return None
+
+    def _enforce_snapshot_retention(self, snap_dir: str):
+        """Удаляет самые старые снимки сверх лимита snapshot_max_files."""
+        max_files = int(self.cfg.get("snapshot_max_files", DEFAULT_SNAPSHOT_MAX_FILES))
+        if max_files <= 0:
+            return
+        try:
+            files = sorted(
+                (os.path.join(snap_dir, name) for name in os.listdir(snap_dir) if name.lower().endswith(".jpg")),
+                key=os.path.getmtime,
+            )
+            for path in files[:-max_files]:
+                os.remove(path)
+                log.debug("Удалён старый снимок: %s", path)
+        except Exception as e:
+            log.debug("Не удалось почистить старые снимки: %s", e)
 
     async def _initialize_anpr_poll(self, channel: int):
         records = await self.isapi.get_anpr_plates(channel, ANPR_INITIAL_PIC_NAME)
