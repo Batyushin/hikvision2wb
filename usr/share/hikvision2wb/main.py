@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import signal
+from typing import List, Optional, Tuple
 
 from mqtt_client import WbMqttClient
 from device_worker import HikvisionDeviceWorker
@@ -52,6 +53,31 @@ def auto_number_duplicates(items: list, default_id_prefix: str, default_title_pr
     return modified
 
 
+def normalize_config(cfg: dict) -> bool:
+    """Приводит конфиг к актуальной структуре; возвращает True, если что-то изменилось."""
+    modified = False
+    for nvr_cfg in cfg.get("nvrs", []):
+        if "hold_time" in nvr_cfg:
+            del nvr_cfg["hold_time"]
+            modified = True
+        for ch in nvr_cfg.get("channels", []):
+            if "ctrl_anpr" not in ch:
+                ch["ctrl_anpr"] = False
+                modified = True
+            if "ctrl_ptz" not in ch:
+                ch["ctrl_ptz"] = False
+                modified = True
+    for cam_cfg in cfg.get("cameras", []):
+        ctrls = cam_cfg.setdefault("controls", {})
+        if "anpr" not in ctrls:
+            ctrls["anpr"] = False
+            modified = True
+        if "ptz" not in ctrls:
+            ctrls["ptz"] = False
+            modified = True
+    return modified
+
+
 async def main():
     cfg = load_config()
     level = logging.DEBUG if cfg.get("debug") else logging.INFO
@@ -68,62 +94,62 @@ async def main():
     mqtt_client = WbMqttClient()
     mqtt_client.connect(loop)
 
-    workers = []
-    active_wb_devices = []
     cfg_modified = False
-
     if auto_number_duplicates(cfg.get("nvrs", []), "nvr", "Регистратор"):
         cfg_modified = True
     if auto_number_duplicates(cfg.get("cameras", []), "cam", "Камера"):
         cfg_modified = True
+    if normalize_config(cfg):
+        cfg_modified = True
 
-    # 1. Инициализируем регистраторы NVR
-    for nvr_cfg in cfg.get("nvrs", []):
-        if "hold_time" in nvr_cfg:
-            del nvr_cfg["hold_time"]
-            cfg_modified = True
-        for ch in nvr_cfg.get("channels", []):
-            if "ctrl_anpr" not in ch:
-                ch["ctrl_anpr"] = False
-                cfg_modified = True
-            if "ctrl_ptz" not in ch:
-                ch["ctrl_ptz"] = False
-                cfg_modified = True
-
+    async def setup_nvr(nvr_cfg: dict) -> Tuple[Optional[HikvisionDeviceWorker], List[str], bool]:
         if not nvr_cfg.get("enabled", True):
-            continue
-
+            return None, [], False
         worker_cfg = dict(nvr_cfg)
         worker_cfg["mode"] = "nvr"
         worker = HikvisionDeviceWorker(worker_cfg, mqtt_client)
-        discovered_channels = await worker.discover_and_setup()
-        active_wb_devices.extend(worker.channel_devices.values())
+        try:
+            discovered = await worker.discover_and_setup()
+        except Exception:
+            await worker.stop()
+            raise
+        if discovered:
+            nvr_cfg["channels"] = discovered
+            return worker, list(worker.channel_devices.values()), True
+        return worker, list(worker.channel_devices.values()), False
 
-        if discovered_channels:
-            nvr_cfg["channels"] = discovered_channels
-            cfg_modified = True
-
-        workers.append(worker)
-
-    # 2. Инициализируем одиночные камеры
-    for cam_cfg in cfg.get("cameras", []):
-        ctrls = cam_cfg.setdefault("controls", {})
-        if "anpr" not in ctrls:
-            ctrls["anpr"] = False
-            cfg_modified = True
-        if "ptz" not in ctrls:
-            ctrls["ptz"] = False
-            cfg_modified = True
+    async def setup_camera(cam_cfg: dict) -> Tuple[Optional[HikvisionDeviceWorker], List[str], bool]:
         if not cam_cfg.get("enabled", True):
-            continue
+            return None, [], False
         worker_cfg = dict(cam_cfg)
         worker_cfg["mode"] = "camera"
         worker = HikvisionDeviceWorker(worker_cfg, mqtt_client)
-        await worker.discover_and_setup()
-        active_wb_devices.extend(worker.channel_devices.values())
-        workers.append(worker)
+        try:
+            await worker.discover_and_setup()
+        except Exception:
+            await worker.stop()
+            raise
+        return worker, list(worker.channel_devices.values()), False
 
-    # 3. Удаляем из MQTT карточки отключённых или удалённых регистраторов и камер
+    setup_coros = [setup_nvr(c) for c in cfg.get("nvrs", [])]
+    setup_coros += [setup_camera(c) for c in cfg.get("cameras", [])]
+    results = await asyncio.gather(*setup_coros, return_exceptions=True)
+
+    workers: List[HikvisionDeviceWorker] = []
+    active_wb_devices: List[str] = []
+    for result in results:
+        if isinstance(result, BaseException):
+            log.error("Ошибка инициализации устройства", exc_info=result)
+            continue
+        worker, dev_ids, changed = result
+        if worker is None:
+            continue
+        workers.append(worker)
+        active_wb_devices.extend(dev_ids)
+        if changed:
+            cfg_modified = True
+
+    # Удаляем из MQTT карточки отключённых или удалённых регистраторов и камер
     mqtt_client.purge_stale_devices(active_wb_devices)
 
     if cfg_modified:

@@ -83,8 +83,15 @@ class IsapiClient:
                 statuses[int(ch_id)] = item.findtext("online", default="false").lower() == "true"
         return statuses
 
-    async def get_nvr_channels(self) -> List[Dict[str, object]]:
+    async def check_reachable(self) -> bool:
+        """Возвращает True, если устройство отвечает на /ISAPI/System/deviceInfo."""
+        return bool(await self.get_device_info())
+
+    async def get_nvr_channels(self) -> Optional[List[Dict[str, object]]]:
         info = await self.get_device_info()
+        if not info:
+            # Устройство недоступно — не подставляем фиктивные каналы.
+            return None
         try:
             total_ip = int(info.get("ip_channels", 0))
         except ValueError:

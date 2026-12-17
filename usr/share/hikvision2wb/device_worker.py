@@ -59,14 +59,26 @@ class HikvisionDeviceWorker:
 
         if self.mode == "nvr":
             live_channels = await self.isapi.get_nvr_channels()
-            live_map = {int(c["id"]): c for c in live_channels}
+            nvr_reachable = live_channels is not None
+            live_map = {int(c["id"]): c for c in live_channels} if live_channels else {}
 
             configured_list = self.cfg.get("channels") or []
             updated_config_list = []
 
+            if not nvr_reachable:
+                if not configured_list:
+                    log.warning(
+                        "[%s] Регистратор недоступен — каналы не определены. "
+                        "Сохраните конфигурацию повторно, когда он будет онлайн.",
+                        base_id,
+                    )
+                    return updated_config_list
+                log.warning(
+                    "[%s] Регистратор недоступен — использую ранее сохранённые каналы (офлайн).",
+                    base_id,
+                )
+
             if not configured_list:
-                if not live_channels:
-                    live_channels = [{"id": 1, "name": "Channel_1", "model": "", "online": True}]
                 for ch in live_channels:
                     cid = int(ch["id"])
                     ch_name = format_default_channel_name(str(ch["name"]), cid)
@@ -96,7 +108,7 @@ class HikvisionDeviceWorker:
 
                 wb_title = f"{base_title}: {raw_name} (Канал {ch_id})"
                 live_info = live_map.get(ch_id, {})
-                ch_online = bool(live_info.get("online", True))
+                ch_online = bool(live_info.get("online", True)) if nvr_reachable else False
 
                 self.channel_devices[ch_id] = wb_dev_id
                 self.channel_online_state[ch_id] = ch_online
@@ -126,8 +138,11 @@ class HikvisionDeviceWorker:
 
         else:
             ch_id = int(self.cfg.get("channel", 1))
+            initial_online = await self.isapi.check_reachable()
+            if not initial_online:
+                log.warning("[%s] Камера недоступна при запуске — помечаем офлайн", base_id)
             self.channel_devices[ch_id] = base_id
-            self.channel_online_state[ch_id] = True
+            self.channel_online_state[ch_id] = initial_online
             self.channel_hold_times[ch_id] = self.default_hold_time
 
             raw_ctrls = self.cfg.get("controls", {})
@@ -148,7 +163,7 @@ class HikvisionDeviceWorker:
                 base_title,
                 channel=ch_id,
                 ctrls_cfg=ctrls_cfg,
-                initial_online=True,
+                initial_online=initial_online,
             )
             return []
 
